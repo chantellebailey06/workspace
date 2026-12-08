@@ -1,0 +1,254 @@
+{
+  "app": "chantelle-workspace",
+  "version": 1,
+  "exported": "2026-12-08",
+  "items": [
+    {
+      "createdAt": 1796716800011,
+      "dir": "Lower",
+      "kind": "metric",
+      "notes": "211 used in the Wrapped video; the November report scorecard shows 218. Confirm.",
+      "points": [
+        {
+          "d": "2026-11-30",
+          "v": 211
+        }
+      ],
+      "target": 90,
+      "title": "Average days to first THA",
+      "unit": "days",
+      "updatedAt": 1796716800011,
+      "id": "m-dtha"
+    },
+    {
+      "createdAt": 1796716800010,
+      "dir": "Lower",
+      "kind": "metric",
+      "notes": "SSP scorecard. Skill decay increases past 90 days.",
+      "points": [
+        {
+          "d": "2026-11-30",
+          "v": 167
+        }
+      ],
+      "target": 90,
+      "title": "Average days to first TKA",
+      "unit": "days",
+      "updatedAt": 1796716800010,
+      "id": "m-dtka"
+    },
+    {
+      "createdAt": 1796716800012,
+      "dir": "Higher",
+      "kind": "metric",
+      "notes": "Scorecard target >85.",
+      "points": [
+        {
+          "d": "2026-11-30",
+          "v": 85
+        }
+      ],
+      "target": 85,
+      "title": "Average NPS, all courses",
+      "unit": "#",
+      "updatedAt": 1796716800012,
+      "id": "m-nps"
+    },
+    {
+      "createdAt": 1796716800009,
+      "dir": "Higher",
+      "kind": "metric",
+      "notes": "Monthly report, 1-year rolling. AUS 11%, NZ 17%.",
+      "points": [
+        {
+          "d": "2026-11-30",
+          "v": 13
+        }
+      ],
+      "target": 25,
+      "title": "SSP THA adoption (12 months post training)",
+      "unit": "%",
+      "updatedAt": 1796716800009,
+      "id": "m-tha"
+    },
+    {
+      "createdAt": 1796716800008,
+      "dir": "Higher",
+      "kind": "metric",
+      "notes": "Monthly report, 1-year rolling. AUS 25%, NZ 46%.",
+      "points": [
+        {
+          "d": "2026-11-30",
+          "v": 33
+        }
+      ],
+      "target": 50,
+      "title": "SSP TKA adoption (12 months post training)",
+      "unit": "%",
+      "updatedAt": 1796716800008,
+      "id": "m-tka"
+    },
+    {
+      "att": [],
+      "createdAt": 1796716800002,
+      "desc": "60+ surgeons trained through the fellowship pathway since it launched in 2024. Fellows complete 5 supervised procedures under a recognised Stryker SME at contracted sites.",
+      "due": "",
+      "kind": "project",
+      "owner": "Chantelle",
+      "progress": 40,
+      "status": "On track",
+      "title": "Fellowship pathway expansion",
+      "updatedAt": 1796716800002,
+      "id": "p-fel"
+    },
+    {
+      "att": [
+        {
+          "label": "Surgeon Education Hub",
+          "t": "link",
+          "url": "https://stryker.highspot.com/items/69d44f6e34826949f8bd97e6"
+        }
+      ],
+      "createdAt": 1796716800000,
+      "desc": "One place for reps to sign surgeons up for training, apply for labs, check dates and calendars, and access resources. Promoted via the QR code in the SSP Wrapped video.",
+      "due": "2027-01-31",
+      "kind": "project",
+      "owner": "Chantelle",
+      "progress": 80,
+      "status": "On track",
+      "title": "Surgeon Education Hub launch",
+      "updatedAt": 1796716800000,
+      "id": "p-hub"
+    },
+    {
+      "att": [],
+      "createdAt": 1796716800001,
+      "desc": "First hospital account that can certify registrars through on-site training, launched 2026: a global first. Registrars must be final year (SET 5/TTP), complete 5 supervised cases, and provide proof of FRACS before certification.",
+      "due": "",
+      "kind": "project",
+      "owner": "Chantelle",
+      "progress": 50,
+      "status": "On track",
+      "title": "Registrar training program",
+      "updatedAt": 1796716800001,
+      "id": "p-reg"
+    },
+    {
+      "att": [],
+      "createdAt": 1796716800003,
+      "desc": "Spotify Wrapped-style recap for the Medical Education team, built from the November monthly report.",
+      "due": "2026-12-12",
+      "kind": "project",
+      "owner": "Chantelle",
+      "progress": 100,
+      "status": "Complete",
+      "title": "SSP Mako Wrapped 2026 video",
+      "updatedAt": 1796716800003,
+      "id": "p-wrap"
+    },
+    {
+      "att": [],
+      "createdAt": 1796716800007,
+      "done": false,
+      "due": "2026-12-19",
+      "kind": "todo",
+      "meetingId": "",
+      "notes": "NSW/ACT TKA adoption is 0% on the 1-year rolling figures.",
+      "priority": "Medium",
+      "projectId": "",
+      "title": "Follow up NSW/ACT surgeons with no TKA cases since training",
+      "updatedAt": 1796716800007,
+      "id": "t-nsw"
+    },
+    {
+      "att": [],
+      "createdAt": 1796716800006,
+      "done": false,
+      "due": "2026-12-12",
+      "kind": "todo",
+      "meetingId": "",
+      "notes": "Share as a file or via OneDrive/SharePoint to keep the 4K quality.",
+      "priority": "High",
+      "projectId": "p-wrap",
+      "title": "Send the Wrapped video to the Med Ed team",
+      "updatedAt": 1796716800006,
+      "id": "t-send"
+    },
+    {
+      "att": [],
+      "createdAt": 1796716800005,
+      "done": false,
+      "due": "2026-12-10",
+      "kind": "todo",
+      "meetingId": "",
+      "notes": "",
+      "priority": "High",
+      "projectId": "p-wrap",
+      "title": "Confirm average days to first THA (video says 211, November report says 218)",
+      "updatedAt": 1796716800005,
+      "id": "t-tha"
+    },
+    {
+      "att": [],
+      "createdAt": 1796716800004,
+      "date": "2026-12-08",
+      "kind": "update",
+      "projectId": "p-wrap",
+      "status": "Complete",
+      "text": "Final 4K cut done: 81 seconds with music, AUS/NZ adoption, global firsts, 60+ lab helpers thank-you, Deb shout-out and rep leaderboard, and the QR code to the Surgeon Education Hub.",
+      "title": "Update: SSP Mako Wrapped 2026 video",
+      "updatedAt": 1796716800004,
+      "id": "u-wrap1"
+    },
+    {
+      "att": [
+        {
+          "label": "Surgeon Education Hub",
+          "t": "link",
+          "url": "https://stryker.highspot.com/items/69d44f6e34826949f8bd97e6"
+        }
+      ],
+      "createdAt": 1796716800013,
+      "date": "2026-12-08",
+      "goalId": "",
+      "impact": "Sign-ups, lab applications, dates and calendars, and resources in one place.",
+      "kind": "win",
+      "title": "Launched the Surgeon Education Hub",
+      "updatedAt": 1796716800013,
+      "id": "w-hub"
+    },
+    {
+      "att": [],
+      "createdAt": 1796716800015,
+      "date": "2026-12-08",
+      "goalId": "",
+      "impact": "All applications, last 12 months. Average NPS above 85. 60+ Stryker staff helped at labs.",
+      "kind": "win",
+      "title": "50+ surgeons trained at Bioskills labs, rated 9.5+/10",
+      "updatedAt": 1796716800015,
+      "id": "w-labs"
+    },
+    {
+      "att": [],
+      "createdAt": 1796716800014,
+      "date": "2026-12-08",
+      "goalId": "",
+      "impact": "Registrar training program launched in 2026.",
+      "kind": "win",
+      "title": "First hospital account certifying registrars through on-site training: a global first",
+      "updatedAt": 1796716800014,
+      "id": "w-reg"
+    },
+    {
+      "att": [],
+      "createdAt": 1796716800016,
+      "date": "2026-12-08",
+      "goalId": "",
+      "impact": "THA 5.0 also taught at Bioskills labs: a global first.",
+      "kind": "win",
+      "title": "100+ surgeons completed THA 5.0 upgrade training",
+      "updatedAt": 1796716800016,
+      "id": "w-tha5"
+    }
+  ]
+}

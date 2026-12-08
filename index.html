@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chantelle's Workspace</title>
+<meta name="description" content="A personal surgeon education work hub for tracking meeting notes, to-do items, projects with dated updates, reporting measures against targets, and performance review goals with evidence and feedback. Each item can carry web links and uploaded attachments, and a weekly report can be copied out. Styled in bold gold, black and purple with a tabbed layout, like a project tracker or work planner.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap bar">
+    <div class="brand"><img alt="Stryker" src="stryker-logo.png"><b>Chantelle's Workspace <span>· Surgeon Education</span></b></div>
+    <input class="search" id="q" type="search" placeholder="Search notes, to-dos, projects" aria-label="Search">
+    <button class="lockbtn" id="lockBtn" aria-label="Lock workspace" title="Lock">Lock</button>
+    <div class="newmenu">
+      <button class="btn" id="newBtn" aria-haspopup="true">+ New</button>
+      <div class="menu" id="newMenu">
+        <button data-new="meeting">Meeting notes</button>
+        <button data-new="todo">To-do</button>
+        <button data-new="project">Project</button>
+        <button data-new="metric">Tracking measure</button>
+        <button data-new="goal">Review goal</button>
+        <button data-new="win">Achievement</button>
+        <button data-new="feedback">Feedback</button>
+        <hr style="border:0;border-top:1px solid var(--line);margin:4px 6px">
+        <button id="backupBtn">Back up data</button>
+        <label class="menuitem">Restore backup<input type="file" id="restoreFile" accept="application/json,.json" hidden></label>
+      </div>
+    </div>
+  </div>
+  <nav class="wrap tabs" id="tabs">
+    <a href="#overview">Overview</a><a href="#meetings">Meetings</a><a href="#todos">To-dos</a><a href="#projects">Projects</a><a href="#tracking">Reporting</a><a href="#review">Performance review</a>
+  </nav>
+  <div class="wrap status" id="status"></div>
+</header>
+
+<section class="hero" id="hero"></section>
+<main class="wrap" id="main" aria-live="polite"></main>
+
+<div class="lock" id="lock" hidden>
+  <form class="lockcard" id="lockForm" autocomplete="off">
+    <img class="lockrun" src="runner.png" alt="">
+    <img class="locklogo" src="stryker-logo.png" alt="Stryker">
+    <p class="lockname">Chantelle’s Workspace · Surgeon Education</p>
+    <h1 id="lockTitle">Welcome back</h1>
+    <p id="lockSub" class="locksub"></p>
+    <label>Passcode<input type="password" id="pass" autocomplete="current-password" required></label>
+    <label id="pass2Wrap" hidden>Confirm passcode<input type="password" id="pass2" autocomplete="new-password"></label>
+    <p id="lockMsg" class="lockmsg" role="status"></p>
+    <button class="btn" id="lockGo">Unlock</button>
+  </form>
+</div>
+<div class="scrim" id="scrim"><div class="modal" id="modal" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast"><span id="toastMsg"></span><button id="toastBtn"></button></div>
+
+<script src="app.js"></script>
+</body>
+</html>
