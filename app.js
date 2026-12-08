@@ -113,13 +113,22 @@ document.addEventListener('submit', async e => {
   const ok = mode === 'create' ? (await create(p), true) : await unlock(p);
   $('#lockGo').disabled = false;
   if (!ok) { $('#lockMsg').textContent = 'That passcode isn’t right.'; $('#pass').select(); return; }
-  $('#lock').hidden = true; document.body.classList.remove('locked'); lastAct = Date.now(); render();
+  $('#lock').hidden = true; document.body.classList.remove('locked'); lastAct = Date.now(); seedLabs(); render();
   if (mode === 'create') toast('Passcode set. Your workspace is now encrypted on this device.');
 }, true);
 let lastAct = Date.now();
 ['pointerdown', 'keydown', 'scroll'].forEach(ev => addEventListener(ev, () => { lastAct = Date.now(); }, { passive: true }));
 setInterval(() => { if (KEY && Date.now() - lastAct > AUTO_LOCK_MIN * 60000) lockNow(); }, 30000);
 
+
+/* First unlock after this update: add the 2027 lab calendar once (never re-adds labs you delete). */
+const SEED_LABS = [{"id": "lab-2027-02-05", "kind": "lab", "start": "2027-02-05", "end": "2027-02-06", "apps": ["TKA", "PKA", "THA"], "venue": "Mac Uni", "type": "", "owner": "", "involve": "", "notes": "", "att": [], "title": "TKA/PKA/THA – Mac Uni (Fri 5 – Sat 6 Feb 2027)", "createdAt": 1796721700000, "updatedAt": 1796721700000}, {"id": "lab-2027-03-20", "kind": "lab", "start": "2027-03-20", "end": "", "apps": ["TKA", "THA"], "venue": "MERF", "type": "", "owner": "", "involve": "", "notes": "", "att": [], "title": "TKA/THA – MERF (Sat 20 Mar 2027)", "createdAt": 1796721700001, "updatedAt": 1796721700001}, {"id": "lab-2027-05-07", "kind": "lab", "start": "2027-05-07", "end": "2027-05-08", "apps": ["TKA", "PKA", "THA"], "venue": "Melb Uni", "type": "", "owner": "", "involve": "", "notes": "", "att": [], "title": "TKA/PKA/THA – Melb Uni (Fri 7 – Sat 8 May 2027)", "createdAt": 1796721700002, "updatedAt": 1796721700002}, {"id": "lab-2027-06-25", "kind": "lab", "start": "2027-06-25", "end": "", "apps": ["TKA", "THA"], "venue": "MERF", "type": "", "owner": "", "involve": "", "notes": "", "att": [], "title": "TKA/THA – MERF (Fri 25 Jun 2027)", "createdAt": 1796721700003, "updatedAt": 1796721700003}, {"id": "lab-2027-08-14", "kind": "lab", "start": "2027-08-14", "end": "", "apps": ["TKA", "THA"], "venue": "Mac Uni", "type": "", "owner": "", "involve": "", "notes": "", "att": [], "title": "TKA/THA – Mac Uni (Sat 14 Aug 2027)", "createdAt": 1796721700004, "updatedAt": 1796721700004}, {"id": "lab-2027-10-16", "kind": "lab", "start": "2027-10-16", "end": "", "apps": ["TKA", "THA"], "venue": "Mac Uni", "type": "", "owner": "", "involve": "", "notes": "", "att": [], "title": "TKA/THA – Mac Uni (Sat 16 Oct 2027)", "createdAt": 1796721700005, "updatedAt": 1796721700005}, {"id": "lab-2027-11-19", "kind": "lab", "start": "2027-11-19", "end": "2027-11-20", "apps": ["TKA", "PKA", "THA"], "venue": "Melb Uni", "type": "", "owner": "", "involve": "", "notes": "", "att": [], "title": "TKA/PKA/THA – Melb Uni (Fri 19 – Sat 20 Nov 2027)", "createdAt": 1796721700006, "updatedAt": 1796721700006}];
+function seedLabs() {
+  try { if (localStorage.getItem('chantelle-workspace-labs-2027')) return; } catch { return; }
+  let n = 0; for (const l of SEED_LABS) if (!items.has(l.id)) { items.set(l.id, { ...l }); n++; }
+  if (n) { writeLocal(); toast(`Added ${n} labs for 2027 to your lab calendar`); }
+  try { localStorage.setItem('chantelle-workspace-labs-2027', '1'); } catch {}
+}
 async function connect() {
   if (!(window.crypto && crypto.subtle && window.indexedDB)) {
     showLock('unlock'); ['#pass', '#lockGo'].forEach(q => { const n = $(q); (n.closest('label') || n).hidden = true; });
@@ -429,6 +438,9 @@ const TARGET = { TKA: 50, THA: 25 };
 const MEASURES = { adoption: 'Adoption', nps: 'Lab NPS', rating: 'Average lab rating', conf: 'Confidence', trained: 'Surgeons trained', faculty: 'Faculty engaged' };
 const MTARGET = { nps: 85, rating: 9.5 };
 const PCOL = { TKA: '#FFB500', THA: '#85458A' };
+const RCOL = { 'NSW/ACT': '#1C5687', 'VIC/TAS/SA': '#4C7D7A', QLD: '#AF6D04', WA: '#85458A', AUS: '#545857', NZ: '#B2B4AE', SSP: '#FFB500' };
+const regList = r => String(r || 'SSP').split(',').filter(x => REGIONS.includes(x));
+const regLabel = r => r === 'All' ? 'all regions' : regList(r).join(', ');
 const monthName = m => m ? pdate(m + '-01').toLocaleDateString('en-AU', { month: 'long', year: 'numeric' }) : '';
 const monthShort = m => pdate(m + '-01').toLocaleDateString('en-AU', { month: 'short' }) + ' ' + m.slice(2, 4);
 const nextMonth = m => { const [y, mo] = m.split('-').map(Number); return ymd(new Date(y, mo, 1)).slice(0, 7); };
@@ -448,8 +460,9 @@ function series(measure, region, proc, upto) {
     return { xs: l.map(m => m.month), scale: Math.max(5, ...l.map(m => num(m.confScale) || 5)), lines: [{ name: 'Pre-course', color: '#9a9a9a', pts: l.map(m => val(m, 'pre')) }, { name: 'Post-course', color: '#FFB500', pts: l.map(m => val(m, 'post')) }] };
   }
   if (measure !== 'adoption') return { xs: l.map(m => m.month), lines: [{ name: MEASURES[measure], color: measure === 'rating' ? '#85458A' : '#FFB500', target: MTARGET[measure], pts: l.map(m => num(m[measure])) }] };
-  const ps = proc === 'Both' ? PROCS : [proc];
-  return { xs: l.map(m => m.month), lines: ps.map(p => ({ name: `${region} ${p}`, color: PCOL[p], target: TARGET[p], pts: l.map(m => adopt(m, region, p)) })) };
+  const ps = proc === 'Both' ? PROCS : [proc], regs = regList(region);
+  if (regs.length > 1) return { xs: l.map(m => m.month), lines: ps.flatMap(p => regs.map(r => ({ name: `${r} ${p}`, region: r, proc: p, color: RCOL[r], target: TARGET[p], pts: l.map(m => adopt(m, r, p)) }))) };
+  return { xs: l.map(m => m.month), lines: ps.map(p => ({ name: `${regs[0]} ${p}`, region: regs[0], proc: p, color: PCOL[p], target: TARGET[p], pts: l.map(m => adopt(m, regs[0], p)) })) };
 }
 const chartRO = new ResizeObserver(es => es.forEach(e => drawChart(e.target)));
 function drawChart(el) { const W = el.clientWidth, H = el.clientHeight; if (!W || !H) return; el.innerHTML = chartSVG(el.dataset, W, H) || '<p class="empty" style="position:absolute;inset:0;display:grid;place-items:center;text-align:center">No figures yet.</p>'; }
@@ -463,7 +476,7 @@ function chartSVG(d, W, H, P = null) {
   const isPct = d.measure === 'adoption', unit = isPct ? '%' : '', tg = sr.lines.map(l => l.target).filter(v => v != null);
   const small = W < 360 || H < 220;
   let lo = Math.min(0, ...vals), hi = Math.max(...vals, ...tg);
-  if (isPct) hi = Math.min(100, Math.ceil(hi * 1.15 / 10) * 10) || 10;
+  if (isPct) hi = Math.min(100, Math.ceil(hi * 1.15 / 20) * 20) || 20;
   else if (d.measure === 'rating') hi = 10;
   else if (d.measure === 'conf') hi = sr.scale || 5;
   else if (d.measure === 'nps') hi = Math.min(100, Math.ceil(hi * 1.1 / 10) * 10) || 10;
@@ -487,7 +500,14 @@ function chartSVG(d, W, H, P = null) {
       g += `<rect x="${x}" y="${top}" width="${bw}" height="${Math.max(h, 1.5)}" rx="${r}" fill="${col(l)}"/>`;
       if (bw >= 16 || i === n - 1) g += `<text x="${x + bw / 2}" y="${top - 6}" text-anchor="middle" font-size="${small ? 11 : 12.5}" font-weight="700" fill="${C.ink}">${+(+v).toFixed(2)}${unit}</text>`;
     });
-    if (l.target != null) g += `<line x1="${L}" x2="${W - R}" y1="${Y(l.target)}" y2="${Y(l.target)}" stroke="${P ? P.target : l.color}" stroke-width="1.5" stroke-dasharray="6 5"${P ? '' : ' opacity=".85"'}/>`;
+  });
+  const seen = new Set(), multi = new Set(sr.lines.map(l => l.region)).size > 1;
+  sr.lines.forEach(l => {
+    if (l.target == null || seen.has(l.target)) return; seen.add(l.target);
+    const yt = Y(l.target), lc = multi ? (P ? P.target : 'var(--ink)') : (l.proc ? PCOL[l.proc] : (P ? P.target : l.color));
+    const lab = `${l.proc ? l.proc + ' target' : 'Target'} ${l.target}${unit}`;
+    g += `<line x1="${L}" x2="${W - R}" y1="${yt}" y2="${yt}" stroke="${lc}" stroke-width="2.2" stroke-dasharray="1 5" stroke-linecap="round"/>`;
+    g += `<text x="${L + 6}" y="${yt - 6}" font-size="${small ? 10.5 : 11.5}" font-weight="700" fill="${P ? P.mute : lc}" paint-order="stroke" stroke="${P ? '#fff' : 'var(--panel)'}" stroke-width="3">${esc(lab)}</text>`;
   });
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(sr.lines.map(l => l.name).join(' and '))} by month" font-family="${C.font}">${g}</svg>`;
 }
@@ -497,11 +517,18 @@ function chartBlock(measure, region, proc, upto) {
     return `<div class="minis">${REGIONS.map(r => `<div class="mini"><h4>${esc(r)}</h4><div class="fig" data-chart data-measure="adoption" data-region="${esc(r)}" data-proc="${proc}" data-upto="${esc(upto || '')}"></div></div>`).join('')}</div>
       <div class="legend2">${sr.lines.map(l => `<span><b style="background:${l.color}"></b>${esc(l.name.split(' ').pop())} (target ${l.target}%)</span>`).join('')}<span>Faint bar = target</span></div>`;
   }
+  const regs = regList(region);
+  if (measure === 'adoption' && regs.length > 1) {
+    const ps = proc === 'Both' ? PROCS : [proc];
+    return `${ps.map(p => `${ps.length > 1 ? `<h4 style="margin:6px 0 0;font-size:15px">${p}</h4>` : ''}<div class="fig" data-chart data-measure="adoption" data-region="${esc(regs.join(','))}" data-proc="${p}" data-upto="${esc(upto || '')}"></div>`).join('')}
+      <div class="legend2">${regs.map(r => `<span><b style="background:${RCOL[r]};height:10px;width:10px"></b>${esc(r)}</span>`).join('')}<span>Dotted line = target (${ps.map(p => `${p} ${TARGET[p]}%`).join(', ')})</span></div>`;
+  }
   const sr = series(measure, region, proc, upto);
   return `<div class="fig" data-chart data-measure="${measure}" data-region="${esc(region)}" data-proc="${proc}" data-upto="${esc(upto || '')}"></div>
-    <div class="legend2">${sr.lines.map(l => `<span><b style="background:${l.color}"></b>${esc(l.name)}${l.target != null ? ` (target ${l.target}${measure === 'adoption' ? '%' : ''})` : ''}</span>`).join('')}${sr.lines.some(l => l.target != null) ? '<span>Faint bar = target</span>' : ''}</div>`;
+    <div class="legend2">${sr.lines.map(l => `<span><b style="background:${l.color}"></b>${esc(l.name)}${l.target != null ? ` (target ${l.target}${measure === 'adoption' ? '%' : ''})` : ''}</span>`).join('')}${sr.lines.some(l => l.target != null) ? '<span>Dotted line and faint bar = target</span>' : ''}</div>`;
 }
-function ctrlChips(key, opts, cur, extra = '') { return opts.map(o => `<button class="chip ${o[0] === cur ? 'on' : ''}" data-rk="${key}" data-rv="${esc(o[0])}" ${extra}>${esc(o[1])}</button>`).join(''); }
+function ctrlChips(key, opts, cur, extra = '') { const sel = key === 'region' && cur !== 'All' ? regList(cur) : [cur]; return opts.map(o => `<button class="chip ${sel.includes(o[0]) ? 'on' : ''}" data-rk="${key}" data-rv="${esc(o[0])}" ${extra}>${esc(o[1])}</button>`).join(''); }
+const compareChip = () => `<button class="chip ${S.compare ? 'on' : ''}" data-compare title="Turn on to pick several regions (or Ctrl-click / Cmd-click)" style="border-style:dashed">${S.compare ? '✓ Comparing' : 'Compare'}</button><span class="meta" style="margin-left:4px">or Ctrl-click to compare</span>`;
 const regionOpts = [['All', 'All regions'], ...REGIONS.map(r => [r, r])];
 function vMonthly() {
   if (S.month && byId(S.month)) return vMonth(byId(S.month));
@@ -509,7 +536,7 @@ function vMonthly() {
   return `${vLabs()}<div class="panel"><div class="ph"><h2>Month by month</h2></div>
     <div class="ctrl"><span class="lbl">Show</span>${ctrlChips('measure', Object.entries(MEASURES), r.measure)}</div>
     ${r.measure === 'conf' ? `<div class="ctrl"><span class="lbl">Question</span>${ctrlChips('cq', [['avg', 'Average'], ...confKeys().map(k => [k, k])], confKeys().includes(r.cq) ? r.cq : 'avg')}</div>` : ''}
-    ${r.measure === 'adoption' ? `<div class="ctrl"><span class="lbl">Region</span>${ctrlChips('region', regionOpts, r.region)}</div>
+    ${r.measure === 'adoption' ? `<div class="ctrl"><span class="lbl">Region</span>${ctrlChips('region', regionOpts, r.region)}${compareChip()}</div>
     <div class="ctrl"><span class="lbl">Procedure</span>${ctrlChips('proc', [['TKA', 'TKA'], ['THA', 'THA'], ['Both', 'Both']], r.proc)}</div>` : ''}
     ${chartBlock(r.measure, r.measure === 'conf' ? (confKeys().includes(r.cq) ? r.cq : 'avg') : r.region, r.proc, '')}</div>
   <div class="ph"><h2 style="font-size:24px">Monthly folders</h2><button class="plus" data-new="month" aria-label="Add a month" title="Add a month">+</button></div>
@@ -532,25 +559,18 @@ function reportArticle(m) {
   const logo = document.querySelector('.brand img')?.getAttribute('src') || '';
   const tiles = [['SSP TKA adoption', adopt(m, 'SSP', 'TKA'), adopt(pm, 'SSP', 'TKA'), true, TARGET.TKA, '#FFB500'], ['SSP THA adoption', adopt(m, 'SSP', 'THA'), adopt(pm, 'SSP', 'THA'), true, TARGET.THA, '#85458A'], ['Lab NPS', num(m.nps), num(pm?.nps), false, MTARGET.nps, '#FFB500'], ['Average lab rating', num(m.rating), num(pm?.rating), false, MTARGET.rating, '#85458A'], ['Surgeons trained', num(m.trained), num(pm?.trained), false], ['Faculty engaged', num(m.faculty), num(pm?.faculty), false]];
   const mv = PROCS.map(p => movers(m, pm, p)).filter(Boolean);
-  const cell = (r, p) => { const v = adopt(m, r, p); return `<td><div class="cb"><div class="cbar"><i style="width:${v == null ? 0 : Math.min(100, v)}%;background:${PCOL[p]}"></i></div><span>${pct(v)}</span></div></td><td class="hide-s">${deltaHtml(v, adopt(pm, r, p), ' pts')}</td>`; };
+  const cell = (r, p) => { const v = adopt(m, r, p); return `<td><div class="cb"><div class="cbar"><i style="width:${v == null ? 0 : Math.min(100, v)}%;background:${PCOL[p]}"></i><b class="tgt" style="left:${TARGET[p]}%" title="${p} target ${TARGET[p]}%"></b></div><span>${pct(v)}</span></div></td><td class="hide-s">${deltaHtml(v, adopt(pm, r, p), ' pts')}</td>`; };
   return `<article class="rpt" id="rptArticle">
     <header class="rpt-hero">${logo ? `<img class="lg" src="${esc(logo)}" alt="Stryker">` : ''}<img class="run" src="runner.png" alt="">
       <p class="k">SSP Mako Surgeon Education</p><h2>${esc(monthName(m.month))}</h2>
       <p class="s">Monthly adoption report: new Mako users within 12 months of training${pm ? `, compared with ${esc(monthName(pm.month))}` : ''}.</p></header>
     <div class="rpt-tiles">${tiles.map(([l, v, pv, isP, t, c]) => `<div class="rpt-tile"><strong>${isP ? pct(v) : nfmt(v)}</strong><span class="l">${l}${t != null ? ` · target ${t}${isP ? '%' : ''}` : ''}</span>${deltaHtml(v, pv, isP ? ' pts' : '')}${t != null && v != null ? `<div class="tb"><i style="width:${Math.max(0, Math.min(100, v / t * 100))}%;background:${c}"></i></div>` : ''}</div>`).join('')}</div>
-    <section class="rpt-sec"><h3>1. Adoption by region</h3><table class="rt"><thead><tr><th>Region</th><th>TKA</th><th class="hide-s">vs last month</th><th>THA</th><th class="hide-s">vs last month</th></tr></thead>
+    <section class="rpt-sec"><h3>1. Adoption by region</h3><table class="rt"><thead><tr><th>Region</th><th>TKA · target ${TARGET.TKA}%</th><th class="hide-s">vs last month</th><th>THA · target ${TARGET.THA}%</th><th class="hide-s">vs last month</th></tr></thead>
       <tbody>${REGIONS.map(r => `<tr class="${TOTALS.includes(r) ? 'tot' : ''}"><td>${esc(r)}</td>${cell(r, 'TKA')}${cell(r, 'THA')}</tr>`).join('')}</tbody></table>
     ${mv.length ? `<div class="calls" style="margin-top:16px">${mv.map((c, i) => `<div class="call ${i ? 'p' : ''}"><small>${esc(c.label)}</small><strong>${esc(c.main)}</strong><span class="meta">${esc(c.sub)}</span></div>`).join('')}
       ${num(m.faculty) != null ? `<div class="call"><small>Faculty engaged</small><strong>${nfmt(num(m.faculty))}</strong><span class="meta">${esc(m.facultyNames || 'thank you for your time')}</span></div>` : ''}</div>` : ''}
     </section>
-    <section class="rpt-sec"><h3>2. Adoption month by month · ${ch.region === 'All' ? 'all regions' : esc(ch.region)}${ch.proc === 'Both' ? '' : ' ' + esc(ch.proc)}</h3>
-      <div class="noexp"><div class="ctrl"><span class="lbl">Region</span>${ctrlChips('region', regionOpts, ch.region, `data-rm="${esc(m.id)}"`)}</div>
-      <div class="ctrl"><span class="lbl">Procedure</span>${ctrlChips('proc', [['TKA', 'TKA'], ['THA', 'THA'], ['Both', 'Both']], ch.proc, `data-rm="${esc(m.id)}"`)}</div></div>
-      ${chartBlock('adoption', ch.region, ch.proc, m.month)}</section>
-    <section class="rpt-sec"><h3>3. ${ch.nm === 'rating' ? 'Average lab rating' : 'Lab NPS'} month by month</h3>
-      <div class="noexp"><div class="ctrl"><span class="lbl">Show</span>${ctrlChips('nm', [['nps', 'Lab NPS'], ['rating', 'Average lab rating']], ch.nm || 'nps', `data-rm="${esc(m.id)}"`)}</div></div>
-      ${chartBlock(ch.nm === 'rating' ? 'rating' : 'nps', 'SSP', 'Both', m.month)}</section>
-    ${confSection(m, ch)}
+    ${explorer(m, ch)}
     ${m.highlights ? `<section class="rpt-sec"><h3>Highlights</h3><p class="rpt-notes">${esc(m.highlights)}</p></section>` : ''}
     ${(m.att || []).length ? `<section class="rpt-sec noexp"><h3>Attachments</h3>${attHtml(m.att)}</section>` : ''}
     <footer class="rpt-foot">Targets: TKA ${TARGET.TKA}% and THA ${TARGET.THA}% of trained surgeons becoming new users within 12 months. Source: SSP monthly report.</footer></article>`;
@@ -646,21 +666,27 @@ const DEF_CONF = ['CT planning: demonstrating and explaining Mako CT preoperativ
 const confRows = m => (m.confidence || []).filter(c => c.q && (num(c.pre) != null || num(c.post) != null));
 const confKey = q => String(q || '').split(':')[0].trim();
 const confKeys = () => [...new Set(months().flatMap(m => confRows(m).map(c => confKey(c.q))))];
-function confSection(m, ch = {}) {
-  const rows = confRows(m), keys = confKeys();
-  if (!rows.length && !keys.length) return '';
+function confThisMonth(m) {
+  const rows = confRows(m); if (!rows.length) return '<p class="empty">No confidence scores for this month yet. Add them with Edit figures.</p>';
   const sc = num(m.confScale) || 5, f = v => v == null ? 0 : Math.max(0, Math.min(100, v / sc * 100));
   const ups = rows.map(c => [num(c.pre), num(c.post)]).filter(([a, b]) => a != null && b != null);
   const avg = ups.length ? +(ups.reduce((s, [a, b]) => s + b - a, 0) / ups.length).toFixed(1) : null;
-  const cq = keys.includes(ch.cq) ? ch.cq : 'avg';
-  return `<section class="rpt-sec"><h3>4. Confidence before and after the lab${avg != null ? ` · average ${avg >= 0 ? '+' : ''}${avg}` : ''}</h3>
-    ${rows.length ? `<div class="conf-key"><span><b style="background:#9a9a9a"></b>Pre-course</span><span><b style="background:#FFB500"></b>Post-course</span><span>${esc(monthName(m.month))} · scale out of ${sc}</span></div>
+  return `<div class="conf-key"><span><b style="background:#9a9a9a"></b>Pre-course</span><span><b style="background:#FFB500"></b>Post-course</span><span>${esc(monthName(m.month))} · out of ${sc}${avg != null ? ` · average change ${avg >= 0 ? '+' : ''}${avg}` : ''}</span></div>
     ${rows.map(c => { const a = num(c.pre), b = num(c.post), dd = a != null && b != null ? +(b - a).toFixed(1) : null;
       return `<div class="conf"><span>${esc(c.q)}</span><div class="pp"><div><i style="width:${f(a)}%;background:#9a9a9a"></i></div><div><i style="width:${f(b)}%;background:#FFB500"></i></div></div>
-        <span class="v">${a ?? '–'} → ${b ?? '–'}${dd != null ? ` <span class="${dd >= 0 ? 'up' : 'down'}">(${dd >= 0 ? '+' : ''}${dd})</span>` : ''}</span></div>`; }).join('')}` : '<p class="empty">No confidence scores for this month yet.</p>'}
-    <h3 style="margin-top:22px;font-size:16px">Confidence month by month · ${cq === 'avg' ? 'average of all questions' : esc(cq)}</h3>
-    <div class="noexp"><div class="ctrl"><span class="lbl">Question</span>${ctrlChips('cq', [['avg', 'Average'], ...keys.map(k => [k, k])], cq, `data-rm="${esc(m.id)}"`)}</div></div>
-    ${chartBlock('conf', cq, 'Both', m.month)}</section>`;
+        <span class="v">${a ?? '–'} → ${b ?? '–'}${dd != null ? ` <span class="${dd >= 0 ? 'up' : 'down'}">(${dd >= 0 ? '+' : ''}${dd})</span>` : ''}</span></div>`; }).join('')}<div style="height:14px"></div>`;
+}
+/* One filterable month-by-month panel under the scorecard; choices are saved with the month */
+function explorer(m, ch) {
+  const mm = MEASURES[ch.measure] ? ch.measure : 'adoption', rm = `data-rm="${esc(m.id)}"`, keys = confKeys(), cq = keys.includes(ch.cq) ? ch.cq : 'avg';
+  const title = mm === 'adoption' ? `Adoption · ${regLabel(ch.region)}${ch.proc === 'Both' ? '' : ' ' + ch.proc}` : mm === 'conf' ? `Confidence before and after the lab · ${cq === 'avg' ? 'average of all questions' : cq}` : MEASURES[mm];
+  return `<section class="rpt-sec"><h3>2. Month by month · ${esc(title)}</h3>
+    <div class="noexp"><div class="ctrl"><span class="lbl">Show</span>${ctrlChips('measure', Object.entries(MEASURES), mm, rm)}</div>
+    ${mm === 'adoption' ? `<div class="ctrl"><span class="lbl">Region</span>${ctrlChips('region', regionOpts, ch.region, rm)}${compareChip()}</div>
+    <div class="ctrl"><span class="lbl">Procedure</span>${ctrlChips('proc', [['TKA', 'TKA'], ['THA', 'THA'], ['Both', 'Both']], ch.proc, rm)}</div>` : ''}
+    ${mm === 'conf' ? `<div class="ctrl"><span class="lbl">Question</span>${ctrlChips('cq', [['avg', 'Average'], ...keys.map(k => [k, k])], cq, rm)}</div>` : ''}</div>
+    ${mm === 'conf' ? confThisMonth(m) : ''}
+    ${chartBlock(mm, mm === 'conf' ? cq : ch.region, ch.proc, m.month)}</section>`;
 }
 function vMonth(m) {
   const miss = missingFields(m);
@@ -749,11 +775,14 @@ function brandReportHTML(m, logo, runner) {
       ${t != null ? `<div class="kt">Target ${t}${u}${v != null ? (met ? ' · target met' : ` · ${Math.round(p)}% of target`) : ''}</div><div class="track"><i style="width:${p ?? 0}%;background:${met ? BRAND.green : BRAND.gold}"></i></div>` : ''}
       ${brandDelta(v, pv, u ? ' pts' : '')}</div>`; };
   const cell = (r, p) => { const v = adopt(m, r, p), pv = adopt(pm, r, p), d = v != null && pv != null ? +(v - pv).toFixed(1) : null;
-    return `<td><div class="tb"><div class="tt"><i style="width:${v == null ? 0 : Math.min(100, v)}%;background:${PCOL[p]}"></i></div><b>${pct(v)}</b></div></td><td class="ch">${d == null ? '' : d === 0 ? 'No change' : `<svg width="9" height="8" viewBox="0 0 10 9" aria-hidden="true"><path d="${d > 0 ? 'M5 0L10 9H0Z' : 'M0 0H10L5 9Z'}" fill="${d > 0 ? BRAND.green : BRAND.red}"/></svg> ${d > 0 ? '+' : '−'}${Math.abs(d)} pts`}</td>`; };
+    return `<td><div class="tb"><div class="tt"><i style="width:${v == null ? 0 : Math.min(100, v)}%;background:${PCOL[p]}"></i><span class="tg" style="left:${TARGET[p]}%"></span></div><b>${pct(v)}</b></div></td><td class="ch">${d == null ? '' : d === 0 ? 'No change' : `<svg width="9" height="8" viewBox="0 0 10 9" aria-hidden="true"><path d="${d > 0 ? 'M5 0L10 9H0Z' : 'M0 0H10L5 9Z'}" fill="${d > 0 ? BRAND.green : BRAND.red}"/></svg> ${d > 0 ? '+' : '−'}${Math.abs(d)} pts`}</td>`; };
   const mv = PROCS.map(p => movers(m, pm, p)).filter(Boolean);
   const chart = (measure, region, proc, h = 260) => chartSVG({ measure, region, proc, upto: m.month }, 860, h, PRINT_PAL) || '<p class="none">No figures yet.</p>';
-  const legend = items => `<div class="lg">${items.map(([c, t]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('')}</div>`;
-  const adoptChart = ch.region === 'All'
+  const legend = items => `<div class="lg">${items.map(([c, t]) => c === 'dot' ? `<span><b class="dot"></b>${esc(t)}</span>` : `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('')}</div>`;
+  const regs = regList(ch.region), multiReg = ch.region !== 'All' && regs.length > 1;
+  const adoptChart = multiReg
+    ? (ch.proc === 'Both' ? PROCS : [ch.proc]).map(p => `<div class="cw"><h4 style="margin-top:8px">${p}</h4>${chartSVG({ measure: 'adoption', region: regs.join(','), proc: p, upto: m.month }, 860, 230, PRINT_PAL) || '<p class="none">No figures yet.</p>'}</div>`).join('')
+    : ch.region === 'All'
     ? `<div class="minis">${REGIONS.map(r => `<div><h4>${esc(r)}</h4>${chartSVG({ measure: 'adoption', region: r, proc: ch.proc, upto: m.month }, 280, 170, PRINT_PAL) || '<p class="none">No figures yet.</p>'}</div>`).join('')}</div>`
     : chart('adoption', ch.region, ch.proc);
   const procs = ch.proc === 'Both' ? PROCS : [ch.proc];
@@ -786,7 +815,7 @@ h4{font-family:Rockwell,"Rockwell Nova",Arvo,Georgia,serif;font-weight:400;font-
 section{padding:22px 0 6px;border-top:1px solid #B2B4AE;margin-top:22px}
 section h2{break-after:avoid;page-break-after:avoid}
 @media print{section.pb{break-before:page;page-break-before:always;border-top:0;margin-top:0;padding-top:0}}.sub{break-after:avoid;page-break-after:avoid}
-svg,table,.calls,.cf,.kpi,.minis>div,.lg{break-inside:avoid;page-break-inside:avoid}
+svg,table,.calls,.cf,.kpi,.minis>div,.lg,.cw{break-inside:avoid;page-break-inside:avoid}
 .sub{color:#545857;margin:0 0 12px}
 .kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:22px}
 .kpi{border:2px solid #FFB500;padding:12px 14px}
@@ -801,7 +830,9 @@ table{width:100%;border-collapse:collapse;font-size:14.5px}
 th{text-align:left;font-weight:700;color:#545857;font-size:13px;padding:6px 8px;border-bottom:2px solid #000}
 td{padding:7px 8px;border-bottom:1px solid #DDDEDD;vertical-align:middle}
 tr.tot td{font-weight:700;border-bottom:1px solid #B2B4AE}
-.tb{display:flex;align-items:center;gap:8px}.tb .tt{flex:1;margin:0;min-width:60px}.tb b{min-width:42px;text-align:right}
+.tb{display:flex;align-items:center;gap:8px}.tb .tt{flex:1;margin:0;min-width:60px;position:relative;overflow:visible}.tb b{min-width:42px;text-align:right}
+.tg{position:absolute;top:-5px;bottom:-5px;width:0;border-left:2px dotted #000}
+.dot{display:inline-block;width:22px;height:0;border-top:2.5px dotted #545857;margin-right:6px;vertical-align:3px}
 .ch{color:#545857;font-size:13px;white-space:nowrap}
 .calls{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:16px}
 .call{background:#FFB500;color:#000;padding:12px 14px}
@@ -829,20 +860,20 @@ ${logo ? `<img class="logo" src="${logo}" alt="Stryker">` : ''}
 <div class="kpis">${kpis.map(kpi).join('')}</div>
 ${m.highlights || num(m.faculty) != null ? `<section class="hl"><h2>Highlights</h2>${m.highlights ? `<p class="notes">${esc(m.highlights)}</p>` : ''}${num(m.faculty) != null ? `<p>Thank you to the ${num(m.faculty)} faculty members who supported our labs this month${m.facultyNames ? `: ${esc(m.facultyNames)}` : ''}.</p>` : ''}</section>` : ''}
 
-<section class="pb"><h2>Adoption by region</h2><p class="sub">Percentage of trained surgeons who became new users within 12 months.</p>
-<table><thead><tr><th>Region</th><th>TKA</th><th>vs last month</th><th>THA</th><th>vs last month</th></tr></thead><tbody>
+<section class="pb"><h2>Adoption by region</h2><p class="sub">Percentage of trained surgeons who became new users within 12 months. The dotted mark on each bar is the target.</p>
+<table><thead><tr><th>Region</th><th>TKA · target ${TARGET.TKA}%</th><th>vs last month</th><th>THA · target ${TARGET.THA}%</th><th>vs last month</th></tr></thead><tbody>
 ${REGIONS.map(r => `<tr class="${TOTALS.includes(r) ? 'tot' : ''}"><td>${esc(r)}</td>${cell(r, 'TKA')}${cell(r, 'THA')}</tr>`).join('')}</tbody></table>
 ${mv.length ? `<div class="calls">${mv.map(c => `<div class="call"><small>${esc(c.label)}</small><strong>${esc(c.main)}</strong><span>${esc(c.sub)}</span></div>`).join('')}</div>` : ''}</section>
 
-<section><h2>Adoption month by month</h2><p class="sub">${ch.region === 'All' ? 'All regions' : esc(ch.region)}, ${ch.proc === 'Both' ? 'TKA and THA' : esc(ch.proc)}. Grey bars show the target.</p>
-${adoptChart}${legend([...procs.map(p => [PCOL[p], `${p} adoption`]), [BRAND.tint, 'Target']])}</section>
+<section><h2>Adoption month by month</h2><p class="sub">${ch.region === 'All' ? 'All regions' : esc(regs.join(', '))}, ${ch.proc === 'Both' ? 'TKA and THA' : esc(ch.proc)}. Dotted lines mark the target for each application.</p>
+${adoptChart}${legend([...(multiReg ? regs.map(r => [RCOL[r], r]) : procs.map(p => [PCOL[p], `${p} adoption`])), ['dot', `Target: ${procs.map(p => `${p} ${TARGET[p]}%`).join(', ')}`], [BRAND.tint, 'Grey bar: level needed to reach target']])}</section>
 
-<section><h2>${nm === 'rating' ? 'Average lab rating' : 'Lab NPS'} month by month</h2><p class="sub">Target ${MTARGET[nm]}${nm === 'rating' ? ' out of 10' : ''}. Grey bars show the target.</p>
-${chart(nm, 'SSP', 'Both', 230)}${legend([[nm === 'rating' ? BRAND.purple : BRAND.gold, nm === 'rating' ? 'Average lab rating' : 'Lab NPS'], [BRAND.tint, 'Target']])}</section>
+<section><h2>${nm === 'rating' ? 'Average lab rating' : 'Lab NPS'} month by month</h2><p class="sub">Target ${MTARGET[nm]}${nm === 'rating' ? ' out of 10' : ''}. The dotted line marks the target.</p>
+${chart(nm, 'SSP', 'Both', 230)}${legend([[nm === 'rating' ? BRAND.purple : BRAND.gold, nm === 'rating' ? 'Average lab rating' : 'Lab NPS'], ['dot', `Target ${MTARGET[nm]}`], [BRAND.tint, 'Grey bar: level needed to reach target']])}</section>
 
 <section><h2>Confidence before and after the lab</h2><p class="sub">Average scores out of ${sc}, ${esc(monthName(m.month))}.</p>
 ${rows.length ? `${legend([[BRAND.gray, 'Pre-course'], [BRAND.gold, 'Post-course']])}${confBars}` : '<p class="none">No confidence scores for this month.</p>'}
-${keys.length ? `<h3>Month by month: ${cq === 'avg' ? 'average of all questions' : esc(cq)}</h3>${chart('conf', cq, 'Both', 220)}${legend([[BRAND.gray, 'Pre-course'], [BRAND.gold, 'Post-course']])}` : ''}</section>
+${keys.length ? `<div class="cw"><h3>Month by month: ${cq === 'avg' ? 'average of all questions' : esc(cq)}</h3>${chart('conf', cq, 'Both', 220)}${legend([[BRAND.gray, 'Pre-course'], [BRAND.gold, 'Post-course']])}</div>` : ''}</section>
 
 
 <footer><p>Source: SSP monthly adoption report, Mako Surgeon Education. Stryker’s confidential information – for internal use only.</p>
@@ -896,7 +927,13 @@ document.addEventListener('click', async e => {
   if (ds.lc) return;
   if (ds.month) { S.month = ds.month; S.mtab = 'report'; render(); window.scrollTo(0, 0); return; }
   if (ds.back !== undefined) { S.month = null; render(); return; }
-  if (ds.rk) { if (ds.rm) { const m = byId(ds.rm); if (m) save({ ...m, chart: { region: 'SSP', proc: 'Both', ...(m.chart || {}), [ds.rk]: ds.rv } }); } else { S.rep[ds.rk] = ds.rv; render(); } return; }
+  if (ds.compare !== undefined) { S.compare = !S.compare; render(); return; }
+  if (ds.rk) { let v = ds.rv;
+    if (ds.rk === 'region' && v !== 'All' && (e.ctrlKey || e.metaKey || e.shiftKey || S.compare)) {
+      const cur = ds.rm ? byId(ds.rm)?.chart?.region : S.rep.region; let set = cur === 'All' ? [] : regList(cur);
+      set = set.includes(v) ? set.filter(x => x !== v) : [...set, v]; if (!set.length) set = [v];
+      v = REGIONS.filter(r => set.includes(r)).join(','); }
+    if (ds.rm) { const m = byId(ds.rm); if (m) save({ ...m, chart: { region: 'SSP', proc: 'Both', ...(m.chart || {}), [ds.rk]: v } }); } else { S.rep[ds.rk] = v; render(); } return; }
   if (ds.proj) { openProject(ds.proj); return; }
   if (ds.editproj) { openEditor('project', byId(ds.editproj)); return; }
   if (ds.edit) { const it = byId(ds.edit); if (it) openEditor(it.kind, it); return; }

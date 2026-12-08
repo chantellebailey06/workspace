@@ -278,6 +278,8 @@ body.locked .top,body.locked .hero,body.locked main{visibility:hidden}
 .cb{display:flex;align-items:center;gap:8px}
 .cb .cbar{flex:1;height:10px;border-radius:99px;background:var(--line);overflow:hidden;min-width:40px}
 .cb .cbar i{display:block;height:100%;border-radius:99px}
+.cb .cbar{position:relative;overflow:visible}
+.tgt{position:absolute;top:-5px;bottom:-5px;width:0;border-left:2px dotted var(--ink)}
 .cb span{min-width:44px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 .rt .dl{color:var(--mute);margin:0}.rt .dl.up{color:var(--green)}.rt .dl.down{color:var(--red)}
 .calls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
