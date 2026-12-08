@@ -21,7 +21,7 @@ let db = null, assets = null, items = new Map(), loadT = null;
 const S = { view: 'overview', q: '', tf: 'open', draft: null };
 const all = k => [...items.values()].filter(i => i.kind === k);
 const byId = id => items.get(id);
-const match = i => !S.q || [i.title, i.notes, i.desc, i.attendees, i.owner, i.text, i.from, i.impact, i.measure, i.category, i.highlights, i.facultyNames].join(' ').toLowerCase().includes(S.q);
+const match = i => !S.q || [i.title, i.notes, i.desc, i.attendees, i.owner, i.text, i.from, i.impact, i.measure, i.category, i.highlights, i.facultyNames, i.venue, i.type, (i.apps || []).join(' ')].join(' ').toLowerCase().includes(S.q);
 const status = t => { $('#status').textContent = t; };
 
 /* ---------- storage ---------- */
@@ -311,6 +311,7 @@ function metricCard(m) {
   const d = x.delta == null ? '' : `<span class="delta ${x.good ? 'good' : 'bad'}">${x.delta > 0 ? '+' : ''}${+x.delta.toFixed(2)}${m.unit === '%' ? ' pts' : ''} since ${fmt(x.prev.d)}</span>`;
   return `<div class="metric"><div class="ph" style="margin:0"><h3>${esc(m.title)}</h3><button class="link" data-edit="${esc(m.id)}">Edit</button></div>
     <div class="big">${unitFmt(x.last?.v, m.unit)} <small>target ${m.dir === 'Lower' ? '≤' : '≥'} ${unitFmt(m.target, m.unit)}</small></div>${d}
+    ${x.pct != null ? `<div class="prog" style="height:12px;margin-top:10px" title="${Math.round(x.pct)}% of target"><i style="width:${x.pct}%;background:${x.pct >= 100 ? 'var(--green)' : 'var(--gold)'}"></i></div>` : ''}
     <div class="spark" data-spark="${esc(m.id)}"></div>
     <div class="meta"><span>${x.pts.length} reading${x.pts.length === 1 ? '' : 's'}</span>${x.last ? `<span>Latest ${fmt(x.last.d, {day:'numeric', month:'short', year:'numeric'})}</span>` : ''}${x.pct != null ? `<span>${Math.round(x.pct)}% of target</span>` : ''}</div>
     <form class="logrow" data-log="${esc(m.id)}"><input type="date" name="d" value="${today()}" aria-label="Date"><input type="number" step="any" name="v" placeholder="New value" aria-label="Value" required><button class="btn sm">Log</button></form></div>`;
@@ -319,7 +320,7 @@ function drawSparks() {
   document.querySelectorAll('[data-spark]').forEach(el => {
     const m = byId(el.dataset.spark); if (!m) return;
     const pts = metricInfo(m).pts, t = Number(m.target);
-    if (!pts.length) { el.innerHTML = '<p class="empty">Log a value to start the chart.</p>'; return; }
+    if (pts.length < 2) { el.innerHTML = `<p class="empty">${pts.length ? 'The trend line appears once you log a second value.' : 'Log a value to start the chart.'}</p>`; return; }
     const vals = pts.map(p => p.v).concat(t ? [t] : []);
     let lo = Math.min(...vals), hi = Math.max(...vals); if (lo === hi) { lo -= 1; hi += 1; } const padv = (hi - lo) * .15; lo -= padv; hi += padv;
     const W = 300, H = 100, X = i => pts.length === 1 ? W / 2 : 6 + i * (W - 12) / (pts.length - 1), Y = v => H - (v - lo) / (hi - lo) * H;
@@ -374,6 +375,7 @@ function openModal(html) { $('#modal').innerHTML = html; $('#scrim').classList.a
 function closeModal() { $('#scrim').classList.remove('on'); document.body.style.overflow = ''; S.draft = null; }
 function openEditor(kind, it = null, preset = {}) {
   if (kind === 'month') return openMonthEditor(it);
+  if (kind === 'lab') return openLabEditor(it);
   S.draft = it ? JSON.parse(JSON.stringify(it)) : { kind, att: [], priority: 'Medium', status: kind === 'goal' ? 'Not started' : 'On track', unit: '%', dir: 'Higher', date: ['meeting', 'win', 'feedback'].includes(kind) ? today() : '', progress: 0, ...preset };
   S.draft.att = S.draft.att || [];
   const d = S.draft;
@@ -424,7 +426,8 @@ const REGIONS = ['NSW/ACT', 'VIC/TAS/SA', 'QLD', 'WA', 'AUS', 'NZ', 'SSP'];
 const TOTALS = ['AUS', 'NZ', 'SSP'];
 const PROCS = ['TKA', 'THA'];
 const TARGET = { TKA: 50, THA: 25 };
-const MEASURES = { adoption: 'Adoption', trained: 'Surgeons trained', nps: 'Lab NPS', faculty: 'Faculty engaged' };
+const MEASURES = { adoption: 'Adoption', nps: 'Lab NPS', rating: 'Average lab rating', conf: 'Confidence', trained: 'Surgeons trained', faculty: 'Faculty engaged' };
+const MTARGET = { nps: 85, rating: 9.5 };
 const PCOL = { TKA: '#FFB500', THA: '#85458A' };
 const monthName = m => m ? pdate(m + '-01').toLocaleDateString('en-AU', { month: 'long', year: 'numeric' }) : '';
 const monthShort = m => pdate(m + '-01').toLocaleDateString('en-AU', { month: 'short' }) + ' ' + m.slice(2, 4);
@@ -435,58 +438,86 @@ const adopt = (m, r, p) => num(m?.adoption?.[r]?.[p]);
 const prevMonth = m => { const l = months(); const i = l.findIndex(x => x.id === m.id); return i > 0 ? l[i - 1] : null; };
 const pct = v => v == null ? '–' : `${+v}%`;
 const nfmt = v => v == null ? '–' : (+v).toLocaleString('en-AU');
-function missingFields(m) { const o = []; REGIONS.forEach(r => PROCS.forEach(p => { if (adopt(m, r, p) == null) o.push(`${r} ${p}`); })); ['trained', 'nps', 'faculty'].forEach(k => { if (num(m[k]) == null) o.push(MEASURES[k]); }); return o; }
+function missingFields(m) { const o = []; REGIONS.forEach(r => PROCS.forEach(p => { if (adopt(m, r, p) == null) o.push(`${r} ${p}`); })); ['trained', 'nps', 'rating', 'faculty'].forEach(k => { if (num(m[k]) == null) o.push(MEASURES[k]); }); return o; }
 S.rep = { region: 'SSP', proc: 'Both', measure: 'adoption' }; S.month = null;
 function deltaHtml(v, pv, unit) { if (v == null || pv == null) return ''; const d = +(v - pv).toFixed(1); if (!d) return '<span class="dl">no change</span>'; return `<span class="dl ${d > 0 ? 'up' : 'down'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d)}${unit}</span>`; }
 function series(measure, region, proc, upto) {
   const l = months().filter(m => !upto || m.month <= upto);
-  if (measure !== 'adoption') return { xs: l.map(m => m.month), lines: [{ name: MEASURES[measure], color: '#FFB500', pts: l.map(m => num(m[measure])) }] };
+  if (measure === 'conf') {
+    const val = (m, f) => { const v = confRows(m).filter(c => region === 'avg' || confKey(c.q) === region).map(c => num(c[f])).filter(x => x != null); return v.length ? +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(2) : null; };
+    return { xs: l.map(m => m.month), scale: Math.max(5, ...l.map(m => num(m.confScale) || 5)), lines: [{ name: 'Pre-course', color: '#9a9a9a', pts: l.map(m => val(m, 'pre')) }, { name: 'Post-course', color: '#FFB500', pts: l.map(m => val(m, 'post')) }] };
+  }
+  if (measure !== 'adoption') return { xs: l.map(m => m.month), lines: [{ name: MEASURES[measure], color: measure === 'rating' ? '#85458A' : '#FFB500', target: MTARGET[measure], pts: l.map(m => num(m[measure])) }] };
   const ps = proc === 'Both' ? PROCS : [proc];
   return { xs: l.map(m => m.month), lines: ps.map(p => ({ name: `${region} ${p}`, color: PCOL[p], target: TARGET[p], pts: l.map(m => adopt(m, region, p)) })) };
 }
 const chartRO = new ResizeObserver(es => es.forEach(e => drawChart(e.target)));
-function drawChart(el) {
-  const d = el.dataset, sr = series(d.measure, d.region, d.proc, d.upto || '');
-  const W = el.clientWidth, H = el.clientHeight; if (!W || !H) return;
+function drawChart(el) { const W = el.clientWidth, H = el.clientHeight; if (!W || !H) return; el.innerHTML = chartSVG(el.dataset, W, H) || '<p class="empty" style="position:absolute;inset:0;display:grid;place-items:center;text-align:center">No figures yet.</p>'; }
+/* P = print palette for the branded download (no tints of gold, grey target bars, Cambria labels) */
+function chartSVG(d, W, H, P = null) {
+  const sr = series(d.measure, d.region, d.proc, d.upto || '');
   const vals = sr.lines.flatMap(l => l.pts).filter(v => v != null);
-  if (!vals.length) { el.innerHTML = '<p class="empty" style="position:absolute;inset:0;display:grid;place-items:center">No figures yet for this selection.</p>'; return; }
-  const isPct = d.measure === 'adoption';
-  let hi = Math.max(...vals, ...(isPct ? sr.lines.map(l => l.target) : [])); hi = isPct ? Math.min(100, Math.ceil(hi * 1.2 / 10) * 10) || 10 : Math.ceil(hi * 1.2) || 1;
-  const L = W < 520 ? 34 : 44, R = 18, T = 18, B = 30, n = sr.xs.length;
-  const X = i => n === 1 ? L + (W - L - R) / 2 : L + i * (W - L - R) / (n - 1), Y = v => T + (H - T - B) * (1 - v / hi);
+  if (!vals.length) return '';
+  const C = P || { grid: 'var(--line)', mute: 'var(--mute)', ink: 'var(--ink)', font: 'Poppins, sans-serif' };
+  const col = l => P && l.color === '#9a9a9a' ? '#B2B4AE' : l.color;
+  const isPct = d.measure === 'adoption', unit = isPct ? '%' : '', tg = sr.lines.map(l => l.target).filter(v => v != null);
+  const small = W < 360 || H < 220;
+  let lo = Math.min(0, ...vals), hi = Math.max(...vals, ...tg);
+  if (isPct) hi = Math.min(100, Math.ceil(hi * 1.15 / 10) * 10) || 10;
+  else if (d.measure === 'rating') hi = 10;
+  else if (d.measure === 'conf') hi = sr.scale || 5;
+  else if (d.measure === 'nps') hi = Math.min(100, Math.ceil(hi * 1.1 / 10) * 10) || 10;
+  else hi = Math.ceil(hi * 1.2) || 1;
+  if (lo < 0) lo = Math.floor(lo * 1.1 / 10) * 10;
+  const L = small ? 30 : 44, R = 10, T = small ? 16 : 22, B = 26, n = sr.xs.length, k = sr.lines.length;
+  const Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo)), gw = (W - L - R) / n;
+  const bw = Math.max(6, Math.min(small ? 34 : 54, gw * .72 / k)), gap = k > 1 ? Math.min(6, bw * .15) : 0;
+  const rx = P ? 0 : null;
   let g = '';
-  for (let k = 0; k <= 4; k++) { const v = hi * k / 4, y = Y(v); g += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L - 8}" y="${y + 4}" text-anchor="end" font-size="12" fill="var(--mute)">${Math.round(v)}${isPct ? '%' : ''}</text>`; }
-  const step = Math.ceil(n / Math.max(1, Math.floor((W - L - R) / 64)));
-  sr.xs.forEach((x, i) => { if (i % step === 0 || i === n - 1) g += `<text x="${X(i)}" y="${H - 8}" text-anchor="${n > 1 && i === n - 1 ? 'end' : n > 1 && i === 0 ? 'start' : 'middle'}" font-size="12" fill="var(--mute)">${esc(monthShort(x))}</text>`; });
-  for (const l of sr.lines) if (l.target) g += `<line x1="${L}" x2="${W - R}" y1="${Y(l.target)}" y2="${Y(l.target)}" stroke="${l.color}" stroke-width="1.5" stroke-dasharray="6 5" opacity=".7"/><text x="${L + 6}" y="${Y(l.target) - 6}" text-anchor="start" font-size="11.5" font-weight="600" fill="${l.color}">${esc(l.name.split(' ').pop())} target ${l.target}%</text>`;
-  for (const l of sr.lines) {
-    const segs = []; let cur = [];
-    l.pts.forEach((v, i) => { if (v == null) { if (cur.length) segs.push(cur); cur = []; } else cur.push(`${X(i).toFixed(1)},${Y(v).toFixed(1)}`); }); if (cur.length) segs.push(cur);
-    segs.forEach(s => { g += `<polyline points="${s.join(' ')}" fill="none" stroke="${l.color}" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>`; });
-    l.pts.forEach((v, i) => { if (v == null) return; g += `<circle cx="${X(i)}" cy="${Y(v)}" r="5" fill="${l.color}" stroke="var(--bg)" stroke-width="2"/>`; if (n <= 12 && (n <= 6 || i === n - 1)) g += `<text x="${X(i)}" y="${Y(v) - 11}" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--ink)">${+v}${isPct ? '%' : ''}</text>`; });
-  }
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(sr.lines.map(l => l.name).join(' and '))} by month" font-family="Poppins, sans-serif">${g}</svg>`;
+  for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4, y = Y(v); g += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="${C.grid}"/><text x="${L - 6}" y="${y + 4}" text-anchor="end" font-size="${small ? 10.5 : 12}" fill="${C.mute}">${+v.toFixed(d.measure === 'rating' || d.measure === 'conf' ? 1 : 0)}${unit}</text>`; }
+  const step = Math.ceil(n / Math.max(1, Math.floor((W - L - R) / (small ? 44 : 60))));
+  sr.xs.forEach((x, i) => { if (i % step === 0 || i === n - 1) g += `<text x="${L + gw * i + gw / 2}" y="${H - 8}" text-anchor="middle" font-size="${small ? 10.5 : 12}" fill="${C.mute}">${esc(monthShort(x))}</text>`; });
+  const y0 = Y(Math.max(lo, 0));
+  sr.lines.forEach((l, j) => {
+    l.pts.forEach((v, i) => {
+      const x = L + gw * i + gw / 2 - (k * bw + (k - 1) * gap) / 2 + j * (bw + gap), r = rx ?? Math.min(6, bw / 3);
+      if (l.target != null) { const yt = Y(l.target); g += P ? `<rect x="${x}" y="${yt}" width="${bw}" height="${Math.max(0, y0 - yt)}" fill="${P.track}"/>` : `<rect x="${x}" y="${yt}" width="${bw}" height="${Math.max(0, y0 - yt)}" rx="${r}" fill="${l.color}" opacity=".16"/>`; }
+      if (v == null) return;
+      const yv = Y(v), top = Math.min(yv, y0), h = Math.abs(y0 - yv);
+      g += `<rect x="${x}" y="${top}" width="${bw}" height="${Math.max(h, 1.5)}" rx="${r}" fill="${col(l)}"/>`;
+      if (bw >= 16 || i === n - 1) g += `<text x="${x + bw / 2}" y="${top - 6}" text-anchor="middle" font-size="${small ? 11 : 12.5}" font-weight="700" fill="${C.ink}">${+(+v).toFixed(2)}${unit}</text>`;
+    });
+    if (l.target != null) g += `<line x1="${L}" x2="${W - R}" y1="${Y(l.target)}" y2="${Y(l.target)}" stroke="${P ? P.target : l.color}" stroke-width="1.5" stroke-dasharray="6 5"${P ? '' : ' opacity=".85"'}/>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(sr.lines.map(l => l.name).join(' and '))} by month" font-family="${C.font}">${g}</svg>`;
 }
 function chartBlock(measure, region, proc, upto) {
+  if (measure === 'adoption' && region === 'All') {
+    const sr = series(measure, 'SSP', proc, upto);
+    return `<div class="minis">${REGIONS.map(r => `<div class="mini"><h4>${esc(r)}</h4><div class="fig" data-chart data-measure="adoption" data-region="${esc(r)}" data-proc="${proc}" data-upto="${esc(upto || '')}"></div></div>`).join('')}</div>
+      <div class="legend2">${sr.lines.map(l => `<span><b style="background:${l.color}"></b>${esc(l.name.split(' ').pop())} (target ${l.target}%)</span>`).join('')}<span>Faint bar = target</span></div>`;
+  }
   const sr = series(measure, region, proc, upto);
   return `<div class="fig" data-chart data-measure="${measure}" data-region="${esc(region)}" data-proc="${proc}" data-upto="${esc(upto || '')}"></div>
-    <div class="legend2">${sr.lines.map(l => `<span><b style="background:${l.color}"></b>${esc(l.name)}${l.target ? ` (target ${l.target}%)` : ''}</span>`).join('')}</div>`;
+    <div class="legend2">${sr.lines.map(l => `<span><b style="background:${l.color}"></b>${esc(l.name)}${l.target != null ? ` (target ${l.target}${measure === 'adoption' ? '%' : ''})` : ''}</span>`).join('')}${sr.lines.some(l => l.target != null) ? '<span>Faint bar = target</span>' : ''}</div>`;
 }
 function ctrlChips(key, opts, cur, extra = '') { return opts.map(o => `<button class="chip ${o[0] === cur ? 'on' : ''}" data-rk="${key}" data-rv="${esc(o[0])}" ${extra}>${esc(o[1])}</button>`).join(''); }
-const regionOpts = REGIONS.map(r => [r, r]);
+const regionOpts = [['All', 'All regions'], ...REGIONS.map(r => [r, r])];
 function vMonthly() {
   if (S.month && byId(S.month)) return vMonth(byId(S.month));
   const l = months().slice().reverse().filter(match), r = S.rep;
-  return `<div class="panel"><div class="ph"><h2>Adoption trends</h2></div>
+  return `${vLabs()}<div class="panel"><div class="ph"><h2>Month by month</h2></div>
     <div class="ctrl"><span class="lbl">Show</span>${ctrlChips('measure', Object.entries(MEASURES), r.measure)}</div>
+    ${r.measure === 'conf' ? `<div class="ctrl"><span class="lbl">Question</span>${ctrlChips('cq', [['avg', 'Average'], ...confKeys().map(k => [k, k])], confKeys().includes(r.cq) ? r.cq : 'avg')}</div>` : ''}
     ${r.measure === 'adoption' ? `<div class="ctrl"><span class="lbl">Region</span>${ctrlChips('region', regionOpts, r.region)}</div>
     <div class="ctrl"><span class="lbl">Procedure</span>${ctrlChips('proc', [['TKA', 'TKA'], ['THA', 'THA'], ['Both', 'Both']], r.proc)}</div>` : ''}
-    ${chartBlock(r.measure, r.region, r.proc, '')}</div>
+    ${chartBlock(r.measure, r.measure === 'conf' ? (confKeys().includes(r.cq) ? r.cq : 'avg') : r.region, r.proc, '')}</div>
   <div class="ph"><h2 style="font-size:24px">Monthly folders</h2><button class="plus" data-new="month" aria-label="Add a month" title="Add a month">+</button></div>
   ${l.length ? `<div class="fgrid">${l.map(m => { const miss = missingFields(m).length; return `<button class="folder" data-month="${esc(m.id)}" data-tab="${esc(monthShort(m.month))}">
       <strong style="font-size:18px">${esc(monthName(m.month))}</strong>
       <div class="fv"><div><strong>${pct(adopt(m, 'SSP', 'TKA'))}</strong><span>SSP TKA</span></div><div><strong>${pct(adopt(m, 'SSP', 'THA'))}</strong><span>SSP THA</span></div>
-      <div><strong>${nfmt(num(m.trained))}</strong><span>Surgeons trained</span></div><div><strong>${nfmt(num(m.nps))}</strong><span>Lab NPS</span></div></div>
+      <div><strong>${nfmt(num(m.nps))}</strong><span>Lab NPS</span></div><div><strong>${num(m.rating) == null ? '–' : num(m.rating)}</strong><span>Avg rating /10</span></div>
+      <div><strong>${nfmt(num(m.trained))}</strong><span>Surgeons trained</span></div><div><strong>${nfmt(num(m.faculty))}</strong><span>Faculty</span></div></div>
       <span class="${miss ? 'todo' : 'ready'}">${miss ? `${miss} field${miss > 1 ? 's' : ''} to fill` : 'Report ready'}</span><span class="meta">Lab checklist ${labDone(m)}/${LAB_KEYS.length}${(m.lab?.specimens || []).length ? ` · ${m.lab.specimens.length} specimens` : ''}</span></button>`; }).join('')}</div>`
     : '<div class="panel"><p class="empty">Add your first month with the + button. Each month gets its own folder and report.</p></div>'}`;
 }
@@ -499,25 +530,83 @@ function movers(m, pm, p) {
 function reportArticle(m) {
   const pm = prevMonth(m), ch = { region: 'SSP', proc: 'Both', ...(m.chart || {}) };
   const logo = document.querySelector('.brand img')?.getAttribute('src') || '';
-  const tiles = [['SSP TKA adoption', adopt(m, 'SSP', 'TKA'), adopt(pm, 'SSP', 'TKA'), true], ['SSP THA adoption', adopt(m, 'SSP', 'THA'), adopt(pm, 'SSP', 'THA'), true], ['Surgeons trained', num(m.trained), num(pm?.trained), false], ['Lab NPS', num(m.nps), num(pm?.nps), false], ['Faculty engaged', num(m.faculty), num(pm?.faculty), false]];
+  const tiles = [['SSP TKA adoption', adopt(m, 'SSP', 'TKA'), adopt(pm, 'SSP', 'TKA'), true, TARGET.TKA, '#FFB500'], ['SSP THA adoption', adopt(m, 'SSP', 'THA'), adopt(pm, 'SSP', 'THA'), true, TARGET.THA, '#85458A'], ['Lab NPS', num(m.nps), num(pm?.nps), false, MTARGET.nps, '#FFB500'], ['Average lab rating', num(m.rating), num(pm?.rating), false, MTARGET.rating, '#85458A'], ['Surgeons trained', num(m.trained), num(pm?.trained), false], ['Faculty engaged', num(m.faculty), num(pm?.faculty), false]];
   const mv = PROCS.map(p => movers(m, pm, p)).filter(Boolean);
   const cell = (r, p) => { const v = adopt(m, r, p); return `<td><div class="cb"><div class="cbar"><i style="width:${v == null ? 0 : Math.min(100, v)}%;background:${PCOL[p]}"></i></div><span>${pct(v)}</span></div></td><td class="hide-s">${deltaHtml(v, adopt(pm, r, p), ' pts')}</td>`; };
   return `<article class="rpt" id="rptArticle">
     <header class="rpt-hero">${logo ? `<img class="lg" src="${esc(logo)}" alt="Stryker">` : ''}<img class="run" src="runner.png" alt="">
       <p class="k">SSP Mako Surgeon Education</p><h2>${esc(monthName(m.month))}</h2>
       <p class="s">Monthly adoption report: new Mako users within 12 months of training${pm ? `, compared with ${esc(monthName(pm.month))}` : ''}.</p></header>
-    <div class="rpt-tiles">${tiles.map(([l, v, pv, isP]) => `<div class="rpt-tile"><strong>${isP ? pct(v) : nfmt(v)}</strong><span class="l">${l}</span>${deltaHtml(v, pv, isP ? ' pts' : '')}</div>`).join('')}</div>
-    ${mv.length ? `<section class="rpt-sec"><div class="calls">${mv.map((c, i) => `<div class="call ${i ? 'p' : ''}"><small>${esc(c.label)}</small><strong>${esc(c.main)}</strong><span class="meta">${esc(c.sub)}</span></div>`).join('')}
-      ${num(m.faculty) != null ? `<div class="call"><small>Faculty engaged</small><strong>${nfmt(num(m.faculty))}</strong><span class="meta">${esc(m.facultyNames || 'thank you for your time')}</span></div>` : ''}</div></section>` : ''}
-    <section class="rpt-sec"><h3>${ch.proc === 'Both' ? 'TKA and THA' : esc(ch.proc)} adoption trend · ${esc(ch.region)}</h3>
+    <div class="rpt-tiles">${tiles.map(([l, v, pv, isP, t, c]) => `<div class="rpt-tile"><strong>${isP ? pct(v) : nfmt(v)}</strong><span class="l">${l}${t != null ? ` · target ${t}${isP ? '%' : ''}` : ''}</span>${deltaHtml(v, pv, isP ? ' pts' : '')}${t != null && v != null ? `<div class="tb"><i style="width:${Math.max(0, Math.min(100, v / t * 100))}%;background:${c}"></i></div>` : ''}</div>`).join('')}</div>
+    <section class="rpt-sec"><h3>1. Adoption by region</h3><table class="rt"><thead><tr><th>Region</th><th>TKA</th><th class="hide-s">vs last month</th><th>THA</th><th class="hide-s">vs last month</th></tr></thead>
+      <tbody>${REGIONS.map(r => `<tr class="${TOTALS.includes(r) ? 'tot' : ''}"><td>${esc(r)}</td>${cell(r, 'TKA')}${cell(r, 'THA')}</tr>`).join('')}</tbody></table>
+    ${mv.length ? `<div class="calls" style="margin-top:16px">${mv.map((c, i) => `<div class="call ${i ? 'p' : ''}"><small>${esc(c.label)}</small><strong>${esc(c.main)}</strong><span class="meta">${esc(c.sub)}</span></div>`).join('')}
+      ${num(m.faculty) != null ? `<div class="call"><small>Faculty engaged</small><strong>${nfmt(num(m.faculty))}</strong><span class="meta">${esc(m.facultyNames || 'thank you for your time')}</span></div>` : ''}</div>` : ''}
+    </section>
+    <section class="rpt-sec"><h3>2. Adoption month by month · ${ch.region === 'All' ? 'all regions' : esc(ch.region)}${ch.proc === 'Both' ? '' : ' ' + esc(ch.proc)}</h3>
       <div class="noexp"><div class="ctrl"><span class="lbl">Region</span>${ctrlChips('region', regionOpts, ch.region, `data-rm="${esc(m.id)}"`)}</div>
       <div class="ctrl"><span class="lbl">Procedure</span>${ctrlChips('proc', [['TKA', 'TKA'], ['THA', 'THA'], ['Both', 'Both']], ch.proc, `data-rm="${esc(m.id)}"`)}</div></div>
       ${chartBlock('adoption', ch.region, ch.proc, m.month)}</section>
-    <section class="rpt-sec"><h3>Adoption by region</h3><table class="rt"><thead><tr><th>Region</th><th>TKA</th><th class="hide-s">vs last month</th><th>THA</th><th class="hide-s">vs last month</th></tr></thead>
-      <tbody>${REGIONS.map(r => `<tr class="${TOTALS.includes(r) ? 'tot' : ''}"><td>${esc(r)}</td>${cell(r, 'TKA')}${cell(r, 'THA')}</tr>`).join('')}</tbody></table></section>
+    <section class="rpt-sec"><h3>3. ${ch.nm === 'rating' ? 'Average lab rating' : 'Lab NPS'} month by month</h3>
+      <div class="noexp"><div class="ctrl"><span class="lbl">Show</span>${ctrlChips('nm', [['nps', 'Lab NPS'], ['rating', 'Average lab rating']], ch.nm || 'nps', `data-rm="${esc(m.id)}"`)}</div></div>
+      ${chartBlock(ch.nm === 'rating' ? 'rating' : 'nps', 'SSP', 'Both', m.month)}</section>
+    ${confSection(m, ch)}
     ${m.highlights ? `<section class="rpt-sec"><h3>Highlights</h3><p class="rpt-notes">${esc(m.highlights)}</p></section>` : ''}
     ${(m.att || []).length ? `<section class="rpt-sec noexp"><h3>Attachments</h3>${attHtml(m.att)}</section>` : ''}
     <footer class="rpt-foot">Targets: TKA ${TARGET.TKA}% and THA ${TARGET.THA}% of trained surgeons becoming new users within 12 months. Source: SSP monthly report.</footer></article>`;
+}
+const APPS = ['TKA', 'PKA', 'THA'];
+const INVOLVE = ['In person', 'Logistical support'];
+const DEF_LABTYPES = ['Bespoke', 'Bioskills certification (JR)', 'Bioskills certification (UE)', 'DART'];
+const labTypes = () => [...new Set([...DEF_LABTYPES, ...((byId('settings') || {}).labTypes || [])])];
+const labs = () => all('lab').filter(l => /^\d{4}-\d{2}-\d{2}$/.test(l.start || '')).sort((a, b) => a.start.localeCompare(b.start));
+function labWhen(l) {
+  const a = pdate(l.start), b = l.end && l.end !== l.start ? pdate(l.end) : null, wd = x => x.toLocaleDateString('en-AU', { weekday: 'short' });
+  if (!b) return `${wd(a)} ${a.getDate()} ${a.toLocaleDateString('en-AU', { month: 'short', year: 'numeric' })}`;
+  return `${wd(a)} ${a.getDate()} – ${wd(b)} ${b.getDate()} ${b.toLocaleDateString('en-AU', { month: 'short', year: 'numeric' })}`;
+}
+function labCard(l, next) {
+  const a = pdate(l.start), b = l.end && l.end !== l.start ? pdate(l.end) : null, past = (l.end || l.start) < today();
+  return `<button class="labc ${past ? 'past' : ''} ${next ? 'next' : ''}" data-labid="${esc(l.id)}"><div class="ld"><b>${a.getDate()}${b && b.getMonth() === a.getMonth() ? '–' + b.getDate() : ''}</b><span>${a.toLocaleDateString('en-AU', { month: 'short' })} ${String(a.getFullYear()).slice(2)}</span></div>
+    <div><strong>${esc(l.venue || 'Venue to confirm')}</strong><div class="apps">${(l.apps || []).map(x => `<span class="app ${esc(x)}">${esc(x)}</span>`).join('')}</div>
+    <div class="meta">${l.type ? `<span>${esc(l.type)}</span>` : '<span>Type not set</span>'}${l.owner ? `<span>Owner: ${esc(l.owner)}</span>` : ''}${l.involve ? `<span class="inv ${l.involve === 'In person' ? 'ip' : 'ls'}">${esc(l.involve)}</span>` : ''}</div></div></button>`;
+}
+function vLabs() {
+  const l = labs().filter(x => match(x) || !S.q), t = today(), next = l.find(x => (x.end || x.start) >= t);
+  const days = next ? Math.round((pdate(next.start) - pdate(t)) / 864e5) : null;
+  return `<div class="panel"><div class="ph"><h2>Lab calendar</h2><div class="pa"><span class="meta">${l.filter(x => (x.end || x.start) >= t).length} upcoming</span><button class="plus" data-newlab aria-label="Add a lab" title="Add a lab">+</button></div></div>
+    ${next ? `<div class="nextlab"><span>Next lab</span><b>${esc(labWhen(next))}</b><span>${esc((next.apps || []).join('/'))} · ${esc(next.venue || '')}</span><span>${days <= 0 ? 'on now' : `in ${days} day${days === 1 ? '' : 's'}`}</span></div>` : ''}
+    ${l.length ? `<div class="labgrid sw">${l.map(x => labCard(x, x === next)).join('')}</div>` : '<p class="empty">No labs yet. Add your lab dates with +.</p>'}</div>`;
+}
+function openLabEditor(it = null) {
+  S.draft = it ? JSON.parse(JSON.stringify(it)) : { kind: 'lab', apps: ['TKA', 'THA'], att: [] };
+  const d = S.draft; d.att = d.att || []; d.apps = d.apps || [];
+  const venues = [...new Set(all('lab').map(x => x.venue).filter(Boolean))];
+  openModal(`<h2>${it ? 'Edit' : 'New'} lab</h2><form class="form" id="edForm">
+    <label>Start date<input type="date" name="start" value="${esc(d.start || '')}" required></label>
+    <label>End date (if 2 days)<input type="date" name="end" value="${esc(d.end || '')}"></label>
+    <div class="full"><p class="fl">Applications</p><div class="checks">${APPS.map(x => `<label><input type="checkbox" data-app="${x}" ${d.apps.includes(x) ? 'checked' : ''}>${x}</label>`).join('')}</div></div>
+    <label>Venue<input name="venue" list="venueList" value="${esc(d.venue || '')}"><datalist id="venueList">${venues.map(v => `<option value="${esc(v)}">`).join('')}</datalist></label>
+    <label>Lab type<select name="type" id="labType"><option value="">Not set</option>${labTypes().map(x => `<option ${x === d.type ? 'selected' : ''}>${esc(x)}</option>`).join('')}<option value="__new">+ Add a lab type…</option></select></label>
+    <label class="full" id="newTypeWrap" hidden>New lab type<input id="newType" placeholder="e.g. Upgrade training"></label>
+    <label>Owner<input name="owner" value="${esc(d.owner || '')}"></label>
+    <label>My involvement<select name="involve"><option value="">Not set</option>${INVOLVE.map(x => `<option ${x === d.involve ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+    <label class="full">Notes<textarea name="notes">${esc(d.notes || '')}</textarea></label>
+    ${attEditor()}</form>
+    <div class="mfoot">${it ? '<button class="del" id="delBtn">Delete</button>' : ''}<button class="btn ghost" id="cancelBtn">Cancel</button><button class="btn" id="saveLab">Save</button></div>`);
+}
+function commitLab() {
+  const d = readForm(); if (!d) return;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.start || '')) { $('#edForm [name=start]').focus(); return; }
+  if (d.end && d.end < d.start) { toast('The end date is before the start date'); return; }
+  d.apps = [...document.querySelectorAll('#edForm [data-app]')].filter(i => i.checked).map(i => i.dataset.app);
+  if (d.type === '__new') {
+    const nt = ($('#newType')?.value || '').trim(); if (!nt) { $('#newType').focus(); return; }
+    d.type = nt; const st = byId('settings') || { id: 'settings', kind: 'settings', title: 'Settings', labTypes: [] };
+    if (!labTypes().includes(nt)) save({ ...st, labTypes: [...(st.labTypes || []), nt] });
+  }
+  d.title = `${d.apps.join('/') || 'Lab'} – ${d.venue || 'venue TBC'} (${labWhen(d)})`;
+  save(d); closeModal(); toast('Lab saved'); render();
 }
 const LAB = [
   ['Planning', ['Confirm new agenda and save it in the Teams folder', 'Prompt MedEd to create the registration page', 'Test the registration page and ensure all sections work', 'Prompt the venue for the scans, and ask them to upload to Life Image', 'Book cadaveric equipment on SF with Demo', 'Set staff up with a group text chain', 'Confirm date and specimens with the facility']],
@@ -535,7 +624,8 @@ function updLab(fn, rerender = false) {
 }
 function vLab(m) {
   const lab = m.lab || {}, ch = lab.checks || {}, sp = lab.specimens || [], done = labDone(m), tot = LAB_KEYS.length;
-  return `<div class="panel lab"><div class="ph"><h2>Certification lab checklist</h2><span class="meta"><strong style="color:var(--ink)">${done} of ${tot}</strong> done</span></div>
+  const ml = labs().filter(l => l.start.slice(0, 7) === m.month || (l.end || '').slice(0, 7) === m.month);
+  return `${ml.length ? `<div class="panel"><div class="ph"><h2>Labs this month</h2></div><div class="labgrid">${ml.map(l => labCard(l, false)).join('')}</div></div>` : ''}<div class="panel lab"><div class="ph"><h2>Certification lab checklist</h2><span class="meta"><strong style="color:var(--ink)">${done} of ${tot}</strong> done</span></div>
     <div class="labprog"><div class="prog"><i style="width:${done / tot * 100}%;background:${done === tot ? 'var(--green)' : 'var(--gold)'}"></i></div></div>
     <div class="labf"><label>Lab<input data-lab="name" value="${esc(lab.name || '')}" placeholder="e.g. Mako TKA Bioskills"></label><label>Lab date<input type="date" data-lab="date" value="${esc(lab.date || '')}"></label><label>Facility<input data-lab="facility" value="${esc(lab.facility || '')}"></label></div>
     ${LAB.map(([sec, list], si) => `<h3>${esc(sec)}</h3>${list.map((t, ii) => { const k = `${si}-${ii}`, c = ch[k] || {};
@@ -552,6 +642,26 @@ function vLab(m) {
       <p class="meta" style="margin:4px 0 0">${sp.length} specimen${sp.length > 1 ? 's' : ''}${JOINTS.map(j => { const c = sp.filter(r => r.joint === j).length; return c ? ` · ${c} ${j.toLowerCase()}${c > 1 ? 's' : ''}` : ''; }).join('')}</p>`
     : '<p class="empty">No specimens yet. Add one with + for each specimen ID and its sizing.</p>'}</div>`;
 }
+const DEF_CONF = ['CT planning: demonstrating and explaining Mako CT preoperative planning', 'Intraoperative workflow: demonstrating and explaining the intraoperative workflow', 'Surgical technique: understanding and describing the implant surgical technique'];
+const confRows = m => (m.confidence || []).filter(c => c.q && (num(c.pre) != null || num(c.post) != null));
+const confKey = q => String(q || '').split(':')[0].trim();
+const confKeys = () => [...new Set(months().flatMap(m => confRows(m).map(c => confKey(c.q))))];
+function confSection(m, ch = {}) {
+  const rows = confRows(m), keys = confKeys();
+  if (!rows.length && !keys.length) return '';
+  const sc = num(m.confScale) || 5, f = v => v == null ? 0 : Math.max(0, Math.min(100, v / sc * 100));
+  const ups = rows.map(c => [num(c.pre), num(c.post)]).filter(([a, b]) => a != null && b != null);
+  const avg = ups.length ? +(ups.reduce((s, [a, b]) => s + b - a, 0) / ups.length).toFixed(1) : null;
+  const cq = keys.includes(ch.cq) ? ch.cq : 'avg';
+  return `<section class="rpt-sec"><h3>4. Confidence before and after the lab${avg != null ? ` · average ${avg >= 0 ? '+' : ''}${avg}` : ''}</h3>
+    ${rows.length ? `<div class="conf-key"><span><b style="background:#9a9a9a"></b>Pre-course</span><span><b style="background:#FFB500"></b>Post-course</span><span>${esc(monthName(m.month))} · scale out of ${sc}</span></div>
+    ${rows.map(c => { const a = num(c.pre), b = num(c.post), dd = a != null && b != null ? +(b - a).toFixed(1) : null;
+      return `<div class="conf"><span>${esc(c.q)}</span><div class="pp"><div><i style="width:${f(a)}%;background:#9a9a9a"></i></div><div><i style="width:${f(b)}%;background:#FFB500"></i></div></div>
+        <span class="v">${a ?? '–'} → ${b ?? '–'}${dd != null ? ` <span class="${dd >= 0 ? 'up' : 'down'}">(${dd >= 0 ? '+' : ''}${dd})</span>` : ''}</span></div>`; }).join('')}` : '<p class="empty">No confidence scores for this month yet.</p>'}
+    <h3 style="margin-top:22px;font-size:16px">Confidence month by month · ${cq === 'avg' ? 'average of all questions' : esc(cq)}</h3>
+    <div class="noexp"><div class="ctrl"><span class="lbl">Question</span>${ctrlChips('cq', [['avg', 'Average'], ...keys.map(k => [k, k])], cq, `data-rm="${esc(m.id)}"`)}</div></div>
+    ${chartBlock('conf', cq, 'Both', m.month)}</section>`;
+}
 function vMonth(m) {
   const miss = missingFields(m);
   const tab = S.mtab || 'report';
@@ -560,7 +670,7 @@ function vMonth(m) {
   if (tab === 'lab') return head + vLab(m);
   return `${head}
     ${miss.length ? `<div class="gaps"><span><strong>${miss.length} field${miss.length > 1 ? 's' : ''} to go</strong> before this report is complete: ${esc(miss.slice(0, 4).join(', '))}${miss.length > 4 ? '…' : ''}</span><button class="btn sm" data-edit="${esc(m.id)}">Fill in figures</button></div>` : ''}
-    <div class="rbtns"><button class="btn sm dark" data-edit="${esc(m.id)}">Edit figures</button><button class="btn sm ghost" id="copyMonth">Copy summary</button><button class="btn sm" id="dlMonth">Download report</button></div>
+    <div class="rbtns"><button class="btn sm dark" data-edit="${esc(m.id)}">Edit figures</button><button class="btn sm ghost" id="copyMonth">Copy summary</button><button class="btn sm" id="dlMonth">Download branded report</button></div>
     ${reportArticle(m)}`;
 }
 function monthText(m) {
@@ -568,32 +678,45 @@ function monthText(m) {
   const L = [`SSP Mako adoption report – ${monthName(m.month)}`, ''];
   for (const p of PROCS) L.push(`${p} adoption: SSP ${pct(adopt(m, 'SSP', p))}${dd(adopt(m, 'SSP', p), adopt(pm, 'SSP', p))} · AUS ${pct(adopt(m, 'AUS', p))} · NZ ${pct(adopt(m, 'NZ', p))} (target ${TARGET[p]}%)`);
   L.push('', 'By state:'); ['NSW/ACT', 'VIC/TAS/SA', 'QLD', 'WA'].forEach(r => L.push(`  • ${r}: TKA ${pct(adopt(m, r, 'TKA'))}, THA ${pct(adopt(m, r, 'THA'))}`));
-  L.push('', `Surgeons trained: ${nfmt(num(m.trained))} · Lab NPS: ${nfmt(num(m.nps))} · Faculty engaged: ${nfmt(num(m.faculty))}${m.facultyNames ? ` (${m.facultyNames})` : ''}`);
+  L.push('', `Lab NPS: ${nfmt(num(m.nps))} (target ${MTARGET.nps}) · Average lab rating: ${num(m.rating) ?? '–'}/10 (target ${MTARGET.rating})`, `Surgeons trained: ${nfmt(num(m.trained))} · Faculty engaged: ${nfmt(num(m.faculty))}${m.facultyNames ? ` (${m.facultyNames})` : ''}`);
+  const cr = confRows(m); if (cr.length) { L.push('', `Confidence before → after (out of ${num(m.confScale) || 5}):`); cr.forEach(c => L.push(`  • ${c.q}: ${c.pre ?? '–'} → ${c.post ?? '–'}`)); }
   PROCS.map(p => movers(m, pm, p)).filter(Boolean).forEach(c => L.push(`${c.label}: ${c.main}`));
   if (m.highlights) L.push('', 'Highlights:', m.highlights);
   return L.join('\n');
 }
-function openMonthEditor(it = null) {
+function openMonthEditor(it = null, keep = false) {
   const last = months().at(-1);
-  S.draft = it ? JSON.parse(JSON.stringify(it)) : { kind: 'month', month: last ? nextMonth(last.month) : today().slice(0, 7), adoption: {}, att: [], chart: { region: 'SSP', proc: 'Both' } };
-  const d = S.draft; d.att = d.att || []; d.adoption = d.adoption || {};
+  S.draft = keep ? it : it ? JSON.parse(JSON.stringify(it)) : { kind: 'month', month: last ? nextMonth(last.month) : today().slice(0, 7), adoption: {}, att: [], chart: { region: 'SSP', proc: 'Both' }, confidence: [], confScale: 5 };
+  const d = S.draft; d.att = d.att || []; d.adoption = d.adoption || {}; d.confidence = d.confidence || [];
+  if (!d.confidence.length) d.confidence = DEF_CONF.map(q => ({ q, pre: '', post: '' }));
   const cell = (r, p) => `<input type="number" step="any" min="0" max="100" inputmode="decimal" data-r="${esc(r)}" data-p="${p}" value="${esc(d.adoption?.[r]?.[p] ?? '')}" aria-label="${esc(r)} ${p} percent">`;
   const nf = (k, l) => `<label>${l}<input type="number" step="any" min="0" inputmode="decimal" name="${k}" value="${esc(d[k] ?? '')}"></label>`;
-  openModal(`<h2>${it ? 'Edit' : 'New'} monthly report</h2><form class="form" id="edForm">
+  openModal(`<h2>${d.id ? 'Edit' : 'New'} monthly report</h2><form class="form" id="edForm">
     <label>Month<input type="month" name="month" value="${esc(d.month)}" placeholder="YYYY-MM" required></label><span></span>
     <div class="full"><p class="fl">Adoption within 12 months of training (%)</p><div class="atable"><span></span><b>TKA</b><b>THA</b>${REGIONS.map(r => `<span>${esc(r)}</span>${cell(r, 'TKA')}${cell(r, 'THA')}`).join('')}</div></div>
-    ${nf('trained', 'Surgeons trained this month')}${nf('nps', 'Lab NPS')}${nf('faculty', 'Faculty engaged')}
+    ${nf('trained', 'Surgeons trained this month')}${nf('faculty', 'Faculty engaged')}${nf('nps', 'Lab NPS (target 85)')}${nf('rating', 'Average lab rating /10 (target 9.5)')}
     <label>Faculty names (optional)<input name="facultyNames" value="${esc(d.facultyNames || '')}"></label>
+    <div class="full sub" style="margin-top:4px;padding-top:12px"><h3>Confidence before and after the lab</h3>
+      <label style="max-width:220px">Rating scale (out of)<input type="number" min="1" step="1" name="confScale" value="${esc(d.confScale ?? 5)}"></label>
+      <div class="cq cqh" style="margin-top:10px"><span>Question</span><span>Pre</span><span>Post</span><span></span></div>
+      ${d.confidence.map((c, i) => `<div class="cq"><input data-cq="${i}" data-cf="q" value="${esc(c.q || '')}" placeholder="e.g. Confidence setting up a Mako TKA case" aria-label="Question"><input type="number" step="any" data-cq="${i}" data-cf="pre" value="${esc(c.pre ?? '')}" aria-label="Pre"><input type="number" step="any" data-cq="${i}" data-cf="post" value="${esc(c.post ?? '')}" aria-label="Post"><button type="button" class="x" data-rmcq="${i}" aria-label="Remove question">×</button></div>`).join('') || '<p class="empty" style="padding:0 0 6px">No questions yet.</p>'}
+      <p class="meta" style="margin:0 0 8px">Enter the average pre-course and post-course scores for each question.</p><button type="button" class="btn sm ghost" id="addCq">+ Add question</button>${months().filter(x => x.id !== d.id && confRows(x).length).length ? ' <button type="button" class="btn sm ghost" id="copyCq">Use last month’s questions</button>' : ''}</div>
     <label class="full">Highlights and notes<textarea name="highlights">${esc(d.highlights || '')}</textarea></label>
     ${attEditor()}</form>
-    <div class="mfoot">${it ? '<button class="del" id="delBtn">Delete</button>' : ''}<button class="btn ghost" id="cancelBtn">Cancel</button><button class="btn" id="saveMonth">Save</button></div>`);
+    <div class="mfoot">${d.id ? '<button class="del" id="delBtn">Delete</button>' : ''}<button class="btn ghost" id="cancelBtn">Cancel</button><button class="btn" id="saveMonth">Save</button></div>`);
+}
+function collectMonth() {
+  const d = readForm(); if (!d) return null;
+  d.adoption = {}; document.querySelectorAll('#edForm [data-r]').forEach(i => { (d.adoption[i.dataset.r] ||= {})[i.dataset.p] = i.value === '' ? '' : +i.value; });
+  const conf = []; document.querySelectorAll('#edForm [data-cq]').forEach(i => { const c = (conf[+i.dataset.cq] ||= { q: '', pre: '', post: '' }); c[i.dataset.cf] = i.dataset.cf === 'q' ? i.value.trim() : (i.value === '' ? '' : +i.value); });
+  d.confidence = conf.filter(Boolean); return d;
 }
 function commitMonth() {
-  const d = readForm(); if (!d) return;
+  const d = collectMonth(); if (!d) return;
   if (!/^\d{4}-\d{2}$/.test(d.month || '')) { toast('Pick a month, for example 2026-10'); $('#edForm [name=month]').focus(); return; }
   const dup = all('month').find(x => x.month === d.month && x.id !== d.id);
   if (dup) { toast(`${monthName(d.month)} already has a folder`); return; }
-  d.adoption = {}; document.querySelectorAll('#edForm [data-r]').forEach(i => { (d.adoption[i.dataset.r] ||= {})[i.dataset.p] = i.value === '' ? '' : +i.value; });
+  d.confidence = d.confidence.filter(c => c.q || c.pre !== '' || c.post !== '');
   d.title = `${monthName(d.month)} adoption report`; d.chart = d.chart || { region: 'SSP', proc: 'Both' };
   save(d); closeModal(); S.month = d.id;
   const miss = missingFields(d).length; toast(miss ? `Saved. ${miss} field${miss > 1 ? 's' : ''} to go.` : 'Report ready');
@@ -606,49 +729,130 @@ async function saveFile(name, data) {
   if (window.claude) { toast('Downloads aren’t available here. Use Copy summary instead.'); return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'text/html' })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); toast('Report downloaded');
 }
-async function exportMonth(m) {
-  const art = $('#rptArticle').cloneNode(true); art.querySelectorAll('.noexp').forEach(n => n.remove());
-  for (const img of art.querySelectorAll('img')) { const u = await toDataURL(img.src); if (u) img.src = u; else img.remove(); }
-  const html = `<!DOCTYPE html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(m.title || 'Adoption report')}</title>
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
-<style>:root{--gold:#FFB500;--purple:#85458A;--grey:#545857;--bg:#fff;--panel:#f4f4f5;--line:#e2e2e4;--ink:#111;--mute:#5c5f5e;--green:#2e7d32;--red:#c62828}*{box-sizing:border-box}body{margin:0;background:#e9e9eb;color:var(--ink);font:16px/1.55 Poppins,system-ui,sans-serif;padding:24px}.rpt{max-width:1000px;margin:0 auto}h2,h3{margin:0}.meta{font-size:13.5px;color:var(--mute)}.fig{position:relative;height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}.legend2{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:14px;color:var(--mute);margin-top:6px}.legend2 b{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle}
-.rpt{background:var(--bg);border-radius:24px;overflow:hidden;border:1px solid var(--line)}
-.rpt-hero{background:radial-gradient(ellipse 600px 420px at 88% 30%,#ffb5002e,transparent 70%),#0a0a0a;color:#fff;padding:26px 28px 22px;position:relative;overflow:hidden;isolation:isolate}
-.rpt-hero .lg{height:20px;width:auto;filter:invert(1);display:block;margin-bottom:18px}
-.rpt-hero .run{position:absolute;right:16px;top:8px;height:200px;width:auto;z-index:-1;filter:drop-shadow(0 0 24px #ffb50055)}
-.rpt-hero .k{color:#FFB500;font-weight:600;font-size:15px;margin:0}
-.rpt-hero h2{font-size:clamp(32px,5vw,50px);font-weight:700;line-height:1.05;margin:4px 0 6px}
-.rpt-hero p.s{margin:0;color:#c9c9c9;font-size:15px;max-width:520px}
-.rpt-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding:0 28px 24px;background:#0a0a0a}
-.rpt-tile{background:#1c1c1e;border-radius:16px;padding:14px;border-top:4px solid #FFB500;color:#fff}
-.rpt-tile:nth-child(2){border-top-color:#85458A}
-.rpt-tile strong{display:block;font-size:clamp(24px,3.4vw,34px);line-height:1.1;font-weight:700}
-.rpt-tile span.l{display:block;font-size:13px;color:#cfcfcf;margin-top:2px}
-.dl{display:inline-block;font-size:12.5px;font-weight:600;margin-top:4px;color:#9a9a9a}
-.dl.up{color:#6fd27a}.dl.down{color:#ff8a8a}
-.rpt-sec{padding:22px 28px;border-top:1px solid var(--line)}
-.rpt-sec h3{font-size:19px;font-weight:600;margin:0 0 12px}
-.rt{width:100%;border-collapse:collapse;font-size:15px}
-.rt th{font-size:13px;color:var(--mute);text-align:left;font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line)}
-.rt td{padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
-.rt tr.tot td{font-weight:700;background:var(--panel)}
-.cb{display:flex;align-items:center;gap:8px}
-.cb .cbar{flex:1;height:10px;border-radius:99px;background:var(--line);overflow:hidden;min-width:40px}
-.cb .cbar i{display:block;height:100%;border-radius:99px}
-.cb span{min-width:44px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
-.rt .dl{color:var(--mute);margin:0}.rt .dl.up{color:var(--green)}.rt .dl.down{color:var(--red)}
-.calls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
-.call{background:var(--panel);border-radius:16px;padding:14px 16px;border-left:4px solid #FFB500}
-.call.p{border-left-color:#85458A}
-.call small{display:block;font-size:12.5px;font-weight:600;color:var(--mute);text-transform:none}
-.call strong{display:block;font-size:22px;line-height:1.2;margin-top:2px}
-.rpt-notes{white-space:pre-line;margin:0}
-.rpt-foot{padding:14px 28px;font-size:12.5px;color:var(--mute);border-top:1px solid var(--line)}
-@media(max-width:760px){.rpt-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.rpt-hero .run{height:140px;opacity:.5;right:-20px}.rpt-sec,.rpt-hero{padding-inline:18px}.rpt-tiles{padding-inline:18px}}
-@media(max-width:520px){.rt{font-size:13.5px}.rt .hide-s{display:none}}
+/* Branded download, following Stryker brand guidelines (Aug 2026):
+   mostly white; black logo top left on white, once; linear gold gradient field (80/20) under a third of the page;
+   no black fields or callouts; gold callouts or gold outlines; no tints of gold; performance colours only in shapes;
+   general-use fonts (Rockwell / Arial Black headings, Cambria body); sentence case. */
+const BRAND = { gold: '#FFB500', goldDark: '#AF6D04', gray: '#B2B4AE', black: '#000000', purple: '#85458A', dgray: '#545857', tint: '#DDDEDD', green: '#3A913F', red: '#B83C27' };
+const PRINT_PAL = { grid: '#DDDEDD', mute: '#545857', ink: '#000000', track: '#DDDEDD', target: '#545857', font: "Cambria, Caladea, Georgia, serif" };
+function brandDelta(v, pv, unit) {
+  if (v == null || pv == null) return '<span class="bd">No previous month</span>';
+  const d = +(v - pv).toFixed(1);
+  if (!d) return '<span class="bd"><i class="sq"></i>No change</span>';
+  return `<span class="bd"><svg width="10" height="9" viewBox="0 0 10 9" aria-hidden="true"><path d="${d > 0 ? 'M5 0L10 9H0Z' : 'M0 0H10L5 9Z'}" fill="${d > 0 ? BRAND.green : BRAND.red}"/></svg>${d > 0 ? 'Up' : 'Down'} ${Math.abs(d)}${unit} on last month</span>`;
+}
+function brandReportHTML(m, logo, runner) {
+  const pm = prevMonth(m), ch = { region: 'SSP', proc: 'Both', ...(m.chart || {}) };
+  const kpis = [['SSP TKA adoption', adopt(m, 'SSP', 'TKA'), adopt(pm, 'SSP', 'TKA'), '%', TARGET.TKA], ['SSP THA adoption', adopt(m, 'SSP', 'THA'), adopt(pm, 'SSP', 'THA'), '%', TARGET.THA], ['Lab NPS', num(m.nps), num(pm?.nps), '', MTARGET.nps], ['Average lab rating', num(m.rating), num(pm?.rating), '', MTARGET.rating], ['Surgeons trained', num(m.trained), num(pm?.trained), ''], ['Faculty engaged', num(m.faculty), num(pm?.faculty), '']];
+  const kpi = ([l, v, pv, u, t]) => { const met = t != null && v != null && v >= t, p = t != null && v != null ? Math.max(0, Math.min(100, v / t * 100)) : null;
+    return `<div class="kpi"><div class="kv">${v == null ? '–' : (+v).toLocaleString('en-AU') + u}</div><div class="kl">${esc(l)}</div>
+      ${t != null ? `<div class="kt">Target ${t}${u}${v != null ? (met ? ' · target met' : ` · ${Math.round(p)}% of target`) : ''}</div><div class="track"><i style="width:${p ?? 0}%;background:${met ? BRAND.green : BRAND.gold}"></i></div>` : ''}
+      ${brandDelta(v, pv, u ? ' pts' : '')}</div>`; };
+  const cell = (r, p) => { const v = adopt(m, r, p), pv = adopt(pm, r, p), d = v != null && pv != null ? +(v - pv).toFixed(1) : null;
+    return `<td><div class="tb"><div class="tt"><i style="width:${v == null ? 0 : Math.min(100, v)}%;background:${PCOL[p]}"></i></div><b>${pct(v)}</b></div></td><td class="ch">${d == null ? '' : d === 0 ? 'No change' : `<svg width="9" height="8" viewBox="0 0 10 9" aria-hidden="true"><path d="${d > 0 ? 'M5 0L10 9H0Z' : 'M0 0H10L5 9Z'}" fill="${d > 0 ? BRAND.green : BRAND.red}"/></svg> ${d > 0 ? '+' : '−'}${Math.abs(d)} pts`}</td>`; };
+  const mv = PROCS.map(p => movers(m, pm, p)).filter(Boolean);
+  const chart = (measure, region, proc, h = 260) => chartSVG({ measure, region, proc, upto: m.month }, 860, h, PRINT_PAL) || '<p class="none">No figures yet.</p>';
+  const legend = items => `<div class="lg">${items.map(([c, t]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('')}</div>`;
+  const adoptChart = ch.region === 'All'
+    ? `<div class="minis">${REGIONS.map(r => `<div><h4>${esc(r)}</h4>${chartSVG({ measure: 'adoption', region: r, proc: ch.proc, upto: m.month }, 280, 170, PRINT_PAL) || '<p class="none">No figures yet.</p>'}</div>`).join('')}</div>`
+    : chart('adoption', ch.region, ch.proc);
+  const procs = ch.proc === 'Both' ? PROCS : [ch.proc];
+  const nm = ch.nm === 'rating' ? 'rating' : 'nps';
+  const rows = confRows(m), sc = num(m.confScale) || 5, keys = confKeys(), cq = keys.includes(ch.cq) ? ch.cq : 'avg';
+  const confBars = rows.map(c => { const a = num(c.pre), b = num(c.post), w = v => v == null ? 0 : Math.max(0, Math.min(100, v / sc * 100));
+    return `<div class="cf"><div class="cq">${esc(c.q)}</div><div class="cb"><div class="tt"><i style="width:${w(a)}%;background:${BRAND.gray}"></i></div><div class="tt"><i style="width:${w(b)}%;background:${BRAND.gold}"></i></div></div><div class="cv">${a ?? '–'} → ${b ?? '–'}</div></div>`; }).join('');
+  return `<!DOCTYPE html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SSP adoption report – ${esc(monthName(m.month))}</title>
+<link href="https://fonts.googleapis.com/css2?family=Arvo&family=Archivo+Black&family=Caladea:wght@400;700&display=swap" rel="stylesheet">
+<style>
+@page{size:A4;margin:14mm}
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:#000;font:15px/1.5 Cambria,Caladea,Georgia,serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.page{max-width:920px;margin:0 auto;padding:28px 30px 24px}
+.hd{font-family:Rockwell,"Rockwell Nova",Arvo,Georgia,serif;font-weight:400}
+.em{font-family:"Arial Black","Archivo Black",Arial,sans-serif;font-weight:400}
+.bar{background:#f2f2f2;color:#000;padding:10px 16px;font:14px Arial,sans-serif;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap}
+.bar button{font:inherit;border:0;background:#FFB500;color:#000;padding:8px 16px;cursor:pointer}
+.logo{display:block;height:30px;width:auto;margin:6px 0 45px}
+.top{position:relative}
+.field{background:linear-gradient(90deg,#FFB500,80%,#AF6D04);padding:26px 30px 24px;margin:0 -30px;position:relative;min-height:150px}
+.field h1{margin:0;font-size:38px;line-height:1.15;color:#000;max-width:calc(100% - 230px)}
+.field p{margin:8px 0 0;font-size:16px;color:#000;max-width:calc(100% - 230px)}
+.run{position:absolute;right:10px;bottom:-12px;height:205px;width:auto}
+.lede{color:#545857;margin:16px 0 0;font-size:15px}
+h2{font-family:Rockwell,"Rockwell Nova",Arvo,Georgia,serif;font-weight:400;font-size:23px;margin:0 0 4px;color:#000}
+h3{font-family:Rockwell,"Rockwell Nova",Arvo,Georgia,serif;font-weight:400;font-size:17px;margin:18px 0 8px;color:#545857}
+h4{font-family:Rockwell,"Rockwell Nova",Arvo,Georgia,serif;font-weight:400;font-size:14px;margin:0 0 2px}
+section{padding:22px 0 6px;border-top:1px solid #B2B4AE;margin-top:22px}
+section h2{break-after:avoid;page-break-after:avoid}
+@media print{section.pb{break-before:page;page-break-before:always;border-top:0;margin-top:0;padding-top:0}}.sub{break-after:avoid;page-break-after:avoid}
+svg,table,.calls,.cf,.kpi,.minis>div,.lg{break-inside:avoid;page-break-inside:avoid}
+.sub{color:#545857;margin:0 0 12px}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:22px}
+.kpi{border:2px solid #FFB500;padding:12px 14px}
+.kv{font-family:Rockwell,"Rockwell Nova",Arvo,Georgia,serif;font-size:32px;line-height:1.1}
+.kl{font-weight:700}
+.kt{color:#545857;font-size:13px;margin-top:4px}
+.track,.tt{height:8px;background:#DDDEDD;margin-top:6px;overflow:hidden}
+.track i,.tt i{display:block;height:100%}
+.bd{display:flex;align-items:center;gap:6px;color:#545857;font-size:13px;margin-top:8px}
+.bd .sq{width:9px;height:9px;background:#B2B4AE;display:inline-block}
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+th{text-align:left;font-weight:700;color:#545857;font-size:13px;padding:6px 8px;border-bottom:2px solid #000}
+td{padding:7px 8px;border-bottom:1px solid #DDDEDD;vertical-align:middle}
+tr.tot td{font-weight:700;border-bottom:1px solid #B2B4AE}
+.tb{display:flex;align-items:center;gap:8px}.tb .tt{flex:1;margin:0;min-width:60px}.tb b{min-width:42px;text-align:right}
+.ch{color:#545857;font-size:13px;white-space:nowrap}
+.calls{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:16px}
+.call{background:#FFB500;color:#000;padding:12px 14px}
+.call small{display:block;font-size:13px}
+.call strong{display:block;font-family:"Arial Black","Archivo Black",Arial,sans-serif;font-weight:400;font-size:19px;line-height:1.25}
+.lg{display:flex;gap:6px 18px;flex-wrap:wrap;font-size:13px;color:#545857;margin-top:4px}
+.lg i{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px}
+.minis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px}
+.cf{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 90px;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid #DDDEDD}
+.cb .tt{margin:3px 0}
+.cv{text-align:right;font-weight:700;white-space:nowrap}
+.none{color:#545857}
+.notes{white-space:pre-line;margin:0}
+footer{margin-top:16px;padding-top:10px;border-top:1px solid #B2B4AE;font-size:11.5px;color:#545857;break-inside:avoid;page-break-inside:avoid}
+footer p{margin:4px 0}
+@media print{.bar{display:none}.page{padding:0;max-width:none}.field{margin:0;padding:22px 24px}}
+@media(max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.minis{grid-template-columns:minmax(0,1fr)}.run{display:none}.field h1,.field p{max-width:none}.field h1{font-size:30px}}
+</style></head><body>
+<div class="bar"><span>To save as a PDF, print this page and choose “Save as PDF”.</span><button onclick="window.print()">Print or save as PDF</button></div>
+<div class="page">
+${logo ? `<img class="logo" src="${logo}" alt="Stryker">` : ''}
+<div class="top"><div class="field"><h1><span class="em">SSP adoption report</span><br><span class="hd">${esc(monthName(m.month))}</span></h1>
+<p>Mako Surgeon Education: new users within 12 months of training</p></div>${runner ? `<img class="run" src="${runner}" alt="">` : ''}</div>
+<p class="lede">${pm ? `Compared with ${esc(monthName(pm.month))}.` : 'First month on record.'} Targets: TKA ${TARGET.TKA}%, THA ${TARGET.THA}%, lab NPS ${MTARGET.nps} and average lab rating ${MTARGET.rating} out of 10.</p>
+<div class="kpis">${kpis.map(kpi).join('')}</div>
+${m.highlights || num(m.faculty) != null ? `<section class="hl"><h2>Highlights</h2>${m.highlights ? `<p class="notes">${esc(m.highlights)}</p>` : ''}${num(m.faculty) != null ? `<p>Thank you to the ${num(m.faculty)} faculty members who supported our labs this month${m.facultyNames ? `: ${esc(m.facultyNames)}` : ''}.</p>` : ''}</section>` : ''}
 
-@media print{body{background:#fff;padding:0}.rpt{border:0;border-radius:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>${art.outerHTML}</body></html>`;
-  await saveFile(`SSP adoption report - ${monthName(m.month)}.html`, html);
+<section class="pb"><h2>Adoption by region</h2><p class="sub">Percentage of trained surgeons who became new users within 12 months.</p>
+<table><thead><tr><th>Region</th><th>TKA</th><th>vs last month</th><th>THA</th><th>vs last month</th></tr></thead><tbody>
+${REGIONS.map(r => `<tr class="${TOTALS.includes(r) ? 'tot' : ''}"><td>${esc(r)}</td>${cell(r, 'TKA')}${cell(r, 'THA')}</tr>`).join('')}</tbody></table>
+${mv.length ? `<div class="calls">${mv.map(c => `<div class="call"><small>${esc(c.label)}</small><strong>${esc(c.main)}</strong><span>${esc(c.sub)}</span></div>`).join('')}</div>` : ''}</section>
+
+<section><h2>Adoption month by month</h2><p class="sub">${ch.region === 'All' ? 'All regions' : esc(ch.region)}, ${ch.proc === 'Both' ? 'TKA and THA' : esc(ch.proc)}. Grey bars show the target.</p>
+${adoptChart}${legend([...procs.map(p => [PCOL[p], `${p} adoption`]), [BRAND.tint, 'Target']])}</section>
+
+<section><h2>${nm === 'rating' ? 'Average lab rating' : 'Lab NPS'} month by month</h2><p class="sub">Target ${MTARGET[nm]}${nm === 'rating' ? ' out of 10' : ''}. Grey bars show the target.</p>
+${chart(nm, 'SSP', 'Both', 230)}${legend([[nm === 'rating' ? BRAND.purple : BRAND.gold, nm === 'rating' ? 'Average lab rating' : 'Lab NPS'], [BRAND.tint, 'Target']])}</section>
+
+<section><h2>Confidence before and after the lab</h2><p class="sub">Average scores out of ${sc}, ${esc(monthName(m.month))}.</p>
+${rows.length ? `${legend([[BRAND.gray, 'Pre-course'], [BRAND.gold, 'Post-course']])}${confBars}` : '<p class="none">No confidence scores for this month.</p>'}
+${keys.length ? `<h3>Month by month: ${cq === 'avg' ? 'average of all questions' : esc(cq)}</h3>${chart('conf', cq, 'Both', 220)}${legend([[BRAND.gray, 'Pre-course'], [BRAND.gold, 'Post-course']])}` : ''}</section>
+
+
+<footer><p>Source: SSP monthly adoption report, Mako Surgeon Education. Stryker’s confidential information – for internal use only.</p>
+<p>Stryker Corporation or its divisions or other corporate affiliated entities own, use or have applied for the following trademarks or service marks: Mako, Stryker. All other trademarks are trademarks of their respective owners or holders.</p></footer>
+</div></body></html>`;
+}
+async function exportMonth(m) {
+  const logoSrc = document.querySelector('.brand img')?.getAttribute('src') || '';
+  const logo = logoSrc ? await toDataURL(logoSrc) : '', runner = await toDataURL('runner.png');
+  await saveFile(`SSP adoption report - ${monthName(m.month)}.html`, brandReportHTML(m, logo, runner));
 }
 
 /* ---------- render ---------- */
@@ -685,6 +889,9 @@ document.addEventListener('click', async e => {
   if (ds.tf && !ds.go) { S.tf = ds.tf; render(); return; }
   if (ds.go) { if (ds.tf) S.tf = ds.tf; closeModal(); go(ds.go); return; }
   if (ds.mtab) { S.mtab = ds.mtab; render(); return; }
+  if (ds.newlab !== undefined) { openLabEditor(); return; }
+  if (ds.labid) { const l = byId(ds.labid); if (l) openLabEditor(l); return; }
+  if (ds.rmcq !== undefined) { const d = collectMonth(); d.confidence.splice(+ds.rmcq, 1); openMonthEditor(d, true); return; }
   if (ds.rmsp !== undefined) { const i = +ds.rmsp; updLab(l => { const gone = l.specimens.splice(i, 1)[0]; if (gone) toast(`Removed specimen ${gone.id || ''}`.trim()); }); return; }
   if (ds.lc) return;
   if (ds.month) { S.month = ds.month; S.mtab = 'report'; render(); window.scrollTo(0, 0); return; }
@@ -705,6 +912,10 @@ document.addEventListener('click', async e => {
     case 'cancelBtn': closeModal(); render(); break;
     case 'saveBtn': commitEditor(); break;
     case 'saveMonth': commitMonth(); break;
+    case 'saveLab': commitLab(); break;
+    case 'addCq': { const d = collectMonth(); d.confidence.push({ q: '', pre: '', post: '' }); openMonthEditor(d, true); setTimeout(() => { const q = document.querySelectorAll('#edForm [data-cf=q]'); q[q.length - 1]?.focus(); }, 40); break; }
+    case 'copyCq': { const d = collectMonth(); const src = months().filter(x => x.id !== d.id && confRows(x).length && (!d.month || x.month < d.month)).at(-1) || months().filter(x => x.id !== d.id && confRows(x).length).at(-1);
+      if (src) { const have = new Set(d.confidence.map(c => c.q)); confRows(src).forEach(c => { if (!have.has(c.q)) d.confidence.push({ q: c.q, pre: '', post: '' }); }); openMonthEditor(d, true); } break; }
     case 'addSpec': updLab(l => l.specimens.push({ id: '', joint: 'Knee', side: 'L', size: '', notes: '' })); setTimeout(() => { const ins = document.querySelectorAll('[data-sf=id]'); ins[ins.length - 1]?.focus(); }, 60); break;
     case 'copyMonth': { const m = byId(S.month); if (!m) break; try { await navigator.clipboard.writeText(monthText(m)); toast('Summary copied'); } catch { openModal(`<h2>Summary</h2><pre class="report" id="rvText">${esc(monthText(m))}</pre><div class="mfoot"><button class="btn" id="cancelBtn">Close</button></div>`); const r = document.createRange(); r.selectNodeContents($('#rvText')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Copy was blocked. The text is selected: press Ctrl+C.'); } break; }
     case 'dlMonth': { const m = byId(S.month); if (m) await exportMonth(m); break; }
@@ -740,6 +951,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', async e => {
   const el = e.target;
+  if (el.id === 'labType') { const w = $('#newTypeWrap'); if (w) { w.hidden = el.value !== '__new'; if (!w.hidden) $('#newType').focus(); } return; }
   if (el.dataset.lc) { const k = el.dataset.lc, v = el.checked; updLab(l => { l.checks[k] = { ...(l.checks[k] || {}), done: v }; }); return; }
   if (el.dataset.ln) { const k = el.dataset.ln, v = el.value; updLab(l => { l.checks[k] = { ...(l.checks[k] || {}), note: v }; }); return; }
   if (el.dataset.lab) { const k = el.dataset.lab, v = el.value; updLab(l => { l[k] = v; }); return; }
@@ -766,7 +978,7 @@ document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target;
   if (f.id === 'quickTodo') { const v = Object.fromEntries(new FormData(f)); if (!v.title.trim()) return; save({ kind: 'todo', title: v.title.trim(), due: v.due, priority: v.priority, projectId: v.projectId, att: [] }); toast('To-do added'); setTimeout(() => $('#quickTodo [name=title]')?.focus(), 0); }
   else if (f.dataset.log) { const m = byId(f.dataset.log); const v = Object.fromEntries(new FormData(f)); if (!m || v.v === '') return; const pts = (m.points || []).filter(p => p.d !== v.d).concat([{ d: v.d || today(), v: +v.v }]); save({ ...m, points: pts }); toast('Value logged'); }
-  else if (f.id === 'edForm') { if ($('#postUpd')) $('#postUpd').click(); else if (S.draft?.kind === 'month') commitMonth(); else commitEditor(); }
+  else if (f.id === 'edForm') { if ($('#postUpd')) $('#postUpd').click(); else if (S.draft?.kind === 'month') commitMonth(); else if (S.draft?.kind === 'lab') commitLab(); else commitEditor(); }
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && $('#scrim.on')) { closeModal(); render(); }
