@@ -531,6 +531,7 @@ function ctrlChips(key, opts, cur, extra = '') { const sel = key === 'region' &&
 const compareChip = () => `<button class="chip ${S.compare ? 'on' : ''}" data-compare title="Turn on to pick several regions (or Ctrl-click / Cmd-click)" style="border-style:dashed">${S.compare ? '✓ Comparing' : 'Compare'}</button><span class="meta" style="margin-left:4px">or Ctrl-click to compare</span>`;
 const regionOpts = [['All', 'All regions'], ...REGIONS.map(r => [r, r])];
 function vMonthly() {
+  if (S.labView && byId(S.labView)) return vLabPage(byId(S.labView));
   if (S.month && byId(S.month)) return vMonth(byId(S.month));
   const l = months().slice().reverse().filter(match), r = S.rep;
   return `${vLabs()}<div class="panel"><div class="ph"><h2>Month by month</h2></div>
@@ -545,7 +546,7 @@ function vMonthly() {
       <div class="fv"><div><strong>${pct(adopt(m, 'SSP', 'TKA'))}</strong><span>SSP TKA</span></div><div><strong>${pct(adopt(m, 'SSP', 'THA'))}</strong><span>SSP THA</span></div>
       <div><strong>${nfmt(num(m.nps))}</strong><span>Lab NPS</span></div><div><strong>${num(m.rating) == null ? '–' : num(m.rating)}</strong><span>Avg rating /10</span></div>
       <div><strong>${nfmt(num(m.trained))}</strong><span>Surgeons trained</span></div><div><strong>${nfmt(num(m.faculty))}</strong><span>Faculty</span></div></div>
-      <span class="${miss ? 'todo' : 'ready'}">${miss ? `${miss} field${miss > 1 ? 's' : ''} to fill` : 'Report ready'}</span><span class="meta">Lab checklist ${labDone(m)}/${LAB_KEYS.length}${(m.lab?.specimens || []).length ? ` · ${m.lab.specimens.length} specimens` : ''}</span></button>`; }).join('')}</div>`
+      <span class="${miss ? 'todo' : 'ready'}">${miss ? `${miss} field${miss > 1 ? 's' : ''} to fill` : 'Report ready'}</span><span class="meta">${(() => { const ml = labs().filter(l => labMonthOf(l) === m.month); return ml.length ? `${ml.length} lab${ml.length > 1 ? 's' : ''} · checklist ${ml.map(l => labChecks(l) + '/' + LAB_KEYS.length).join(', ')}` : 'No labs this month'; })()}</span></button>`; }).join('')}</div>`
     : '<div class="panel"><p class="empty">Add your first month with the + button. Each month gets its own folder and report.</p></div>'}`;
 }
 function movers(m, pm, p) {
@@ -591,12 +592,24 @@ function labCard(l, next) {
     <div><strong>${esc(l.venue || 'Venue to confirm')}</strong><div class="apps">${(l.apps || []).map(x => `<span class="app ${esc(x)}">${esc(x)}</span>`).join('')}</div>
     <div class="meta">${l.type ? `<span>${esc(l.type)}</span>` : '<span>Type not set</span>'}${l.owner ? `<span>Owner: ${esc(l.owner)}</span>` : ''}${l.involve ? `<span class="inv ${l.involve === 'In person' ? 'ip' : 'ls'}">${esc(l.involve)}</span>` : ''}</div></div></button>`;
 }
+const labMonthOf = l => (l.start || '').slice(0, 7);
+const labChecks = l => LAB_KEYS.filter(k => l?.lab?.checks?.[k]?.done).length;
+function labRow(l, next) {
+  const a = pdate(l.start), b = l.end && l.end !== l.start ? pdate(l.end) : null, past = (l.end || l.start) < today();
+  const done = labChecks(l), tot = LAB_KEYS.length, mo = months().find(x => x.month === labMonthOf(l)), sp = (l.lab?.specimens || []).length;
+  return `<div class="lrow2 ${past ? 'past' : ''} ${next ? 'next' : ''}">
+    <div class="ld"><b>${a.getDate()}${b && b.getMonth() === a.getMonth() ? '–' + b.getDate() : ''}</b><span>${a.toLocaleDateString('en-AU', { month: 'short' })} ${String(a.getFullYear()).slice(2)}</span></div>
+    <div class="lmain"><strong>${esc(l.venue || 'Venue to confirm')}</strong><div class="ln2"><span>${esc(labWhen(l))}</span><span class="apps">${(l.apps || []).map(x => `<span class="app ${esc(x)}">${esc(x)}</span>`).join('')}</span></div></div>
+    <div class="lmeta"><span>${esc(l.type || 'Type not set')}</span><span>Owner: ${l.owner ? esc(l.owner) : '<i>not set</i>'}</span>${l.involve ? `<span class="inv ${l.involve === 'In person' ? 'ip' : 'ls'}">${esc(l.involve)}</span>` : '<span>Involvement not set</span>'}</div>
+    <div class="lprog">Checklist ${done}/${tot}${sp ? ` · ${sp} specimen${sp > 1 ? 's' : ''}` : ''}<div class="prog"><i style="width:${done / tot * 100}%;background:${done === tot ? 'var(--green)' : 'var(--gold)'}"></i></div></div>
+    <div class="lacts"><button class="btn sm dark" data-labcheck="${esc(l.id)}">Checklist</button><button class="btn sm" data-labreport="${esc(l.id)}" title="${mo ? 'Open the ' + esc(monthName(mo.month)) + ' report' : 'Start the ' + esc(monthName(labMonthOf(l))) + ' report'}">${mo ? 'Report' : '+ Report'}</button><button class="ledit" data-labid="${esc(l.id)}">Edit</button></div></div>`;
+}
 function vLabs() {
   const l = labs().filter(x => match(x) || !S.q), t = today(), next = l.find(x => (x.end || x.start) >= t);
   const days = next ? Math.round((pdate(next.start) - pdate(t)) / 864e5) : null;
   return `<div class="panel"><div class="ph"><h2>Lab calendar</h2><div class="pa"><span class="meta">${l.filter(x => (x.end || x.start) >= t).length} upcoming</span><button class="plus" data-newlab aria-label="Add a lab" title="Add a lab">+</button></div></div>
     ${next ? `<div class="nextlab"><span>Next lab</span><b>${esc(labWhen(next))}</b><span>${esc((next.apps || []).join('/'))} · ${esc(next.venue || '')}</span><span>${days <= 0 ? 'on now' : `in ${days} day${days === 1 ? '' : 's'}`}</span></div>` : ''}
-    ${l.length ? `<div class="labgrid sw">${l.map(x => labCard(x, x === next)).join('')}</div>` : '<p class="empty">No labs yet. Add your lab dates with +.</p>'}</div>`;
+    ${l.length ? `<div class="lablist">${l.map(x => labRow(x, x === next)).join('')}</div>` : '<p class="empty">No labs yet. Add your lab dates with +.</p>'}</div>`;
 }
 function openLabEditor(it = null) {
   S.draft = it ? JSON.parse(JSON.stringify(it)) : { kind: 'lab', apps: ['TKA', 'THA'], att: [] };
@@ -638,16 +651,15 @@ const LAB_KEYS = LAB.flatMap(([, l], si) => l.map((_, ii) => `${si}-${ii}`));
 const labDone = m => LAB_KEYS.filter(k => m?.lab?.checks?.[k]?.done).length;
 const JOINTS = ['Knee', 'Hip', 'Shoulder', 'Other'], SIDES = ['L', 'R'];
 function updLab(fn, rerender = false) {
-  const m = byId(S.month); if (!m) return;
+  const m = byId(S.labView) || byId(S.month); if (!m) return;
   const n = JSON.parse(JSON.stringify(m)); n.lab = n.lab || {}; n.lab.checks = n.lab.checks || {}; n.lab.specimens = n.lab.specimens || [];
   fn(n.lab); save(n);
 }
-function vLab(m) {
-  const lab = m.lab || {}, ch = lab.checks || {}, sp = lab.specimens || [], done = labDone(m), tot = LAB_KEYS.length;
-  const ml = labs().filter(l => l.start.slice(0, 7) === m.month || (l.end || '').slice(0, 7) === m.month);
-  return `${ml.length ? `<div class="panel"><div class="ph"><h2>Labs this month</h2></div><div class="labgrid">${ml.map(l => labCard(l, false)).join('')}</div></div>` : ''}<div class="panel lab"><div class="ph"><h2>Certification lab checklist</h2><span class="meta"><strong style="color:var(--ink)">${done} of ${tot}</strong> done</span></div>
+function labPanels(m, showFields) {
+  const lab = m.lab || {}, ch = lab.checks || {}, sp = lab.specimens || [], done = LAB_KEYS.filter(k => ch[k]?.done).length, tot = LAB_KEYS.length;
+  return `<div class="panel lab"><div class="ph"><h2>Certification lab checklist</h2><span class="meta"><strong style="color:var(--ink)">${done} of ${tot}</strong> done</span></div>
     <div class="labprog"><div class="prog"><i style="width:${done / tot * 100}%;background:${done === tot ? 'var(--green)' : 'var(--gold)'}"></i></div></div>
-    <div class="labf"><label>Lab<input data-lab="name" value="${esc(lab.name || '')}" placeholder="e.g. Mako TKA Bioskills"></label><label>Lab date<input type="date" data-lab="date" value="${esc(lab.date || '')}"></label><label>Facility<input data-lab="facility" value="${esc(lab.facility || '')}"></label></div>
+    ${showFields ? `<div class="labf"><label>Lab<input data-lab="name" value="${esc(lab.name || '')}" placeholder="e.g. Mako TKA Bioskills"></label><label>Lab date<input type="date" data-lab="date" value="${esc(lab.date || '')}"></label><label>Facility<input data-lab="facility" value="${esc(lab.facility || '')}"></label></div>` : ''}
     ${LAB.map(([sec, list], si) => `<h3>${esc(sec)}</h3>${list.map((t, ii) => { const k = `${si}-${ii}`, c = ch[k] || {};
       return `<div class="lrow ${c.done ? 'done' : ''}"><input type="checkbox" class="chk" data-lc="${k}" ${c.done ? 'checked' : ''} aria-label="${esc(t)}"><span class="lt">${esc(t)}</span><input class="lnote" data-ln="${k}" value="${esc(c.note || '')}" placeholder="Notes" aria-label="Notes for ${esc(t)}"></div>`; }).join('')}`).join('')}
   </div>
@@ -661,6 +673,22 @@ function vLab(m) {
       <td><button class="x" data-rmsp="${i}" aria-label="Remove specimen">×</button></td></tr>`).join('')}</tbody></table>
       <p class="meta" style="margin:4px 0 0">${sp.length} specimen${sp.length > 1 ? 's' : ''}${JOINTS.map(j => { const c = sp.filter(r => r.joint === j).length; return c ? ` · ${c} ${j.toLowerCase()}${c > 1 ? 's' : ''}` : ''; }).join('')}</p>`
     : '<p class="empty">No specimens yet. Add one with + for each specimen ID and its sizing.</p>'}</div>`;
+}
+function vLab(m) {
+  const ml = labs().filter(l => labMonthOf(l) === m.month || (l.end || '').slice(0, 7) === m.month);
+  const legacy = m.lab && (Object.keys(m.lab.checks || {}).length || (m.lab.specimens || []).length || m.lab.name);
+  return `<div class="panel"><div class="ph"><h2>Labs this month</h2><button class="plus" data-newlab aria-label="Add a lab" title="Add a lab">+</button></div>
+    ${ml.length ? `<div class="lablist">${ml.map(l => labRow(l, false)).join('')}</div>` : '<p class="empty">No labs in the calendar for this month. Add one with +, and its checklist will appear here.</p>'}</div>
+    ${legacy ? `<p class="note" style="margin:0 0 10px">Checklist saved on this month before labs had their own checklists:</p>${labPanels(m, true)}` : ''}`;
+}
+function vLabPage(l) {
+  const a = pdate(l.start), b = l.end && l.end !== l.start ? pdate(l.end) : null, mo = months().find(x => x.month === labMonthOf(l));
+  return `<button class="back" data-back>← Monthly reports</button>
+    <div class="panel"><div class="labhead"><div class="ld"><b>${a.getDate()}${b && b.getMonth() === a.getMonth() ? '–' + b.getDate() : ''}</b><span>${a.toLocaleDateString('en-AU', { month: 'short' })} ${String(a.getFullYear()).slice(2)}</span></div>
+      <div><h2>${esc(l.venue || 'Lab')}</h2><div class="meta"><span>${esc(labWhen(l))}</span>${(l.apps || []).map(x => `<span class="app ${esc(x)}">${esc(x)}</span>`).join('')}<span>${esc(l.type || 'Type not set')}</span>${l.owner ? `<span>Owner: ${esc(l.owner)}</span>` : ''}${l.involve ? `<span class="inv ${l.involve === 'In person' ? 'ip' : 'ls'}">${esc(l.involve)}</span>` : ''}</div></div></div>
+      <div class="rbtns" style="margin:14px 0 0"><button class="btn sm" data-labreport="${esc(l.id)}">${mo ? `${esc(monthName(mo.month))} report` : `Start ${esc(monthName(labMonthOf(l)))} report`}</button><button class="btn sm ghost" data-labid="${esc(l.id)}">Edit lab details</button></div>
+      ${l.notes ? `<p style="white-space:pre-line;margin:12px 0 0">${esc(l.notes)}</p>` : ''}${attHtml(l.att)}</div>
+    ${labPanels(l, false)}`;
 }
 const DEF_CONF = ['CT planning: demonstrating and explaining Mako CT preoperative planning', 'Intraoperative workflow: demonstrating and explaining the intraoperative workflow', 'Surgical technique: understanding and describing the implant surgical technique'];
 const confRows = m => (m.confidence || []).filter(c => c.q && (num(c.pre) != null || num(c.post) != null));
@@ -692,7 +720,7 @@ function vMonth(m) {
   const miss = missingFields(m);
   const tab = S.mtab || 'report';
   const head = `<button class="back" data-back>← All months</button><h2 style="font-size:28px;margin:4px 0 8px">${esc(monthName(m.month))}</h2>
-    <div class="mtabs"><button class="chip ${tab === 'report' ? 'on' : ''}" data-mtab="report">Report</button><button class="chip ${tab === 'lab' ? 'on' : ''}" data-mtab="lab">Lab checklist <span style="opacity:.7">${labDone(m)}/${LAB_KEYS.length}</span></button></div>`;
+    <div class="mtabs"><button class="chip ${tab === 'report' ? 'on' : ''}" data-mtab="report">Report</button><button class="chip ${tab === 'lab' ? 'on' : ''}" data-mtab="lab">Labs and checklists <span style="opacity:.7">${labs().filter(l => labMonthOf(l) === m.month).length}</span></button></div>`;
   if (tab === 'lab') return head + vLab(m);
   return `${head}
     ${miss.length ? `<div class="gaps"><span><strong>${miss.length} field${miss.length > 1 ? 's' : ''} to go</strong> before this report is complete: ${esc(miss.slice(0, 4).join(', '))}${miss.length > 4 ? '…' : ''}</span><button class="btn sm" data-edit="${esc(m.id)}">Fill in figures</button></div>` : ''}
@@ -744,7 +772,7 @@ function commitMonth() {
   if (dup) { toast(`${monthName(d.month)} already has a folder`); return; }
   d.confidence = d.confidence.filter(c => c.q || c.pre !== '' || c.post !== '');
   d.title = `${monthName(d.month)} adoption report`; d.chart = d.chart || { region: 'SSP', proc: 'Both' };
-  save(d); closeModal(); S.month = d.id;
+  save(d); closeModal(); S.labView = null; S.month = d.id; S.mtab = 'report';
   const miss = missingFields(d).length; toast(miss ? `Saved. ${miss} field${miss > 1 ? 's' : ''} to go.` : 'Report ready');
   if (S.view !== 'monthly') go('monthly'); else render();
 }
@@ -902,7 +930,7 @@ function render() {
   const open = $('#scrim.on #postUpd');
   if (open && S.draft?.kind === 'update') { const txt = $('#edForm [name=text]')?.value || ''; if (!txt && !S.draft.att.length) openProject(S.draft.projectId); }
 }
-function route() { if (location.hash.slice(1) !== 'monthly') { S.month = null; S.mtab = 'report'; } const h = location.hash.slice(1); S.view = ['overview', 'meetings', 'todos', 'projects', 'tracking', 'monthly', 'review'].includes(h) ? h : 'overview'; render(); }
+function route() { if (location.hash.slice(1) !== 'monthly') { S.month = null; S.labView = null; S.mtab = 'report'; } const h = location.hash.slice(1); S.view = ['overview', 'meetings', 'todos', 'projects', 'tracking', 'monthly', 'review'].includes(h) ? h : 'overview'; render(); }
 addEventListener('hashchange', route);
 
 /* ---------- events ---------- */
@@ -921,12 +949,17 @@ document.addEventListener('click', async e => {
   if (ds.go) { if (ds.tf) S.tf = ds.tf; closeModal(); go(ds.go); return; }
   if (ds.mtab) { S.mtab = ds.mtab; render(); return; }
   if (ds.newlab !== undefined) { openLabEditor(); return; }
+  if (ds.labcheck) { closeModal(); S.labView = ds.labcheck; S.month = null; if (S.view !== 'monthly') go('monthly'); else render(); window.scrollTo(0, 0); return; }
+  if (ds.labreport) { const l = byId(ds.labreport); if (!l) return; const mo = months().find(x => x.month === labMonthOf(l));
+    if (mo) { S.labView = null; S.month = mo.id; S.mtab = 'report'; if (S.view !== 'monthly') go('monthly'); else render(); window.scrollTo(0, 0); }
+    else openMonthEditor({ kind: 'month', month: labMonthOf(l), adoption: {}, att: [], chart: { region: 'SSP', proc: 'Both' }, confidence: [], confScale: 5 }, true);
+    return; }
   if (ds.labid) { const l = byId(ds.labid); if (l) openLabEditor(l); return; }
   if (ds.rmcq !== undefined) { const d = collectMonth(); d.confidence.splice(+ds.rmcq, 1); openMonthEditor(d, true); return; }
   if (ds.rmsp !== undefined) { const i = +ds.rmsp; updLab(l => { const gone = l.specimens.splice(i, 1)[0]; if (gone) toast(`Removed specimen ${gone.id || ''}`.trim()); }); return; }
   if (ds.lc) return;
-  if (ds.month) { S.month = ds.month; S.mtab = 'report'; render(); window.scrollTo(0, 0); return; }
-  if (ds.back !== undefined) { S.month = null; render(); return; }
+  if (ds.month) { S.labView = null; S.month = ds.month; S.mtab = 'report'; render(); window.scrollTo(0, 0); return; }
+  if (ds.back !== undefined) { S.month = null; S.labView = null; render(); return; }
   if (ds.compare !== undefined) { S.compare = !S.compare; render(); return; }
   if (ds.rk) { let v = ds.rv;
     if (ds.rk === 'region' && v !== 'All' && (e.ctrlKey || e.metaKey || e.shiftKey || S.compare)) {

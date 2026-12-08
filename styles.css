@@ -211,6 +211,28 @@ body.locked .top,body.locked .hero,body.locked main{visibility:hidden}
 .mini{background:var(--bg);border-radius:14px;padding:10px 12px 4px}
 .mini h4{margin:0;font-size:14px;font-weight:600}
 .mini .fig{height:190px}
+.lablist{display:flex;flex-direction:column}
+.lrow2{display:grid;grid-template-columns:50px minmax(0,1.5fr) minmax(0,1.3fr) minmax(0,120px) auto;gap:4px 14px;align-items:center;padding:6px 4px;border-top:1px solid var(--line)}
+.lrow2:first-child{border-top:0}
+.lrow2.past{opacity:.6}
+.lrow2.next{background:light-dark(#fff6dd,#2d2512);border-radius:12px;padding-inline:8px;border-top-color:transparent}
+.lrow2 .ld{padding:4px 2px;border-radius:9px}.lrow2 .ld b{font-size:14px;line-height:1.1}.lrow2 .ld span{font-size:10.5px}
+.lmain{display:flex;flex-direction:column;gap:1px;min-width:0}
+.lmain strong{font-size:15px;line-height:1.2}
+.lmain .ln2{display:flex;gap:4px 8px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--mute)}
+.lmain .apps{margin:0}.lmain .app{font-size:10.5px;padding:0 6px}
+.lmeta{font-size:13px;color:var(--mute);line-height:1.35;display:flex;flex-wrap:wrap;gap:0 10px}
+.lmeta .inv{font-size:13px}
+.lprog{font-size:12px;color:var(--mute);line-height:1.2}
+.lprog .prog{height:6px;margin-top:3px}
+.lacts{display:flex;gap:4px;flex-wrap:nowrap;justify-content:flex-end;align-items:center}
+.lacts .btn{min-height:32px;padding:4px 12px;font-size:13px}
+.ledit{background:none;border:0;color:var(--mute);font-size:12.5px;font-weight:600;min-height:32px;padding:0 4px}
+@media(max-width:600px){.lrow2 .lprog .prog{display:none}.lmeta{gap:0 8px}}
+@media(max-width:860px){.lrow2{grid-template-columns:46px minmax(0,1fr) auto}.lrow2 .lmeta{grid-column:2/3}.lrow2 .lprog{grid-column:2/3}.lrow2 .lacts{grid-column:3;grid-row:1/span 3;flex-direction:column;align-items:stretch}}
+.labhead{display:grid;grid-template-columns:72px minmax(0,1fr);gap:14px;align-items:center}
+.labhead .ld b{font-size:22px}
+.labhead h2{font-size:clamp(24px,4vw,32px)}
 .labgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:12px}
 .labc{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:start;text-align:left;background:var(--bg);border:1.5px solid var(--line);border-radius:16px;padding:12px;cursor:pointer}
 .labc:hover{border-color:var(--gold)}
