@@ -351,3 +351,8 @@ button.evr{cursor:pointer}button.evr:hover{background:var(--bg)}
 .note.pin .pinb{border-color:var(--purple);color:var(--purple)}
 .ncat{display:inline-block;background:var(--bg);border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:600}
 .mhead{font-weight:700;margin:22px 0 10px;font-size:14px;color:var(--mute);text-transform:uppercase;letter-spacing:.05em}
+
+.conf .ql b{display:block;font-weight:600}.conf .ql small{display:block;color:var(--mute);font-size:12.5px;line-height:1.35;margin-top:2px}
+.conf.tot{border-top:2px solid var(--ink);border-bottom:0;margin-top:4px;padding-top:10px}.conf.tot .ql b{font-size:16px}
+.evconf{margin:0 0 18px}.evconf h3{font-size:15px;margin:0 0 6px}
+.cqtext{margin:8px 0 0;padding:0;list-style:none;font-size:12.5px;color:var(--mute)}.cqtext li{margin:2px 0}

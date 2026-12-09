@@ -537,7 +537,7 @@ function vMonthly() {
   const l = months().slice().reverse().filter(match), r = S.rep;
   return `${vLabs()}<div class="panel"><div class="ph"><h2>Month by month</h2></div>
     <div class="ctrl"><span class="lbl">Show</span>${ctrlChips('measure', Object.entries(MEASURES), r.measure)}</div>
-    ${r.measure === 'conf' ? `<div class="ctrl"><span class="lbl">Question</span>${ctrlChips('cq', [['avg', 'Average'], ...confKeys().map(k => [k, k])], confKeys().includes(r.cq) ? r.cq : 'avg')}</div>` : ''}
+    ${r.measure === 'conf' ? `<div class="ctrl"><span class="lbl">Question</span>${ctrlChips('cq', [['avg', 'Overall (all 3)'], ...confKeys().map(k => [k, k])], confKeys().includes(r.cq) ? r.cq : 'avg')}</div>` : ''}
     ${r.measure === 'adoption' ? `<div class="ctrl"><span class="lbl">Region</span>${ctrlChips('region', regionOpts, r.region)}${compareChip()}</div>
     <div class="ctrl"><span class="lbl">Procedure</span>${ctrlChips('proc', [['TKA', 'TKA'], ['THA', 'THA'], ['Both', 'Both']], r.proc)}</div>` : ''}
     ${chartBlock(r.measure, r.measure === 'conf' ? (confKeys().includes(r.cq) ? r.cq : 'avg') : r.region, r.proc, '')}</div>
@@ -691,9 +691,18 @@ function vLabPage(l) {
       ${l.notes ? `<p style="white-space:pre-line;margin:12px 0 0">${esc(l.notes)}</p>` : ''}${attHtml(l.att)}</div>
     ${labPanels(l, false)}`;
 }
-const DEF_CONF = ['CT planning: demonstrating and explaining Mako CT preoperative planning', 'Intraoperative workflow: demonstrating and explaining the intraoperative workflow', 'Surgical technique: understanding and describing the implant surgical technique'];
+const DEF_CONF = ['CT planning: How confident are you in demonstrating and explaining the Mako CT preoperative planning for the Mako procedure(s) you are attending at this course?', 'Intraoperative workflow: How confident are you in demonstrating and explaining the intraoperative workflow for the Mako procedure(s) you are attending at this course?', 'Surgical technique: How confident are you in understanding and describing the surgical technique for implants used in the Mako procedure(s) you will be training in?'];
 const confRows = m => (m.confidence || []).filter(c => c.q && (num(c.pre) != null || num(c.post) != null));
 const confKey = q => String(q || '').split(':')[0].trim();
+
+const CONF_FULL = {
+  'CT planning': 'How confident are you in demonstrating and explaining the Mako CT preoperative planning for the Mako procedure(s) you are attending at this course?',
+  'Intraoperative workflow': 'How confident are you in demonstrating and explaining the intraoperative workflow for the Mako procedure(s) you are attending at this course?',
+  'Surgical technique': 'How confident are you in understanding and describing the surgical technique for implants used in the Mako procedure(s) you will be training in?' };
+const confFull = q => CONF_FULL[confKey(q)] || String(q || '').split(':').slice(1).join(':').trim();
+const confLabel = q => `<span class="ql"><b>${esc(confKey(q))}</b>${confFull(q) ? `<small>${esc(confFull(q))}</small>` : ''}</span>`;
+const meanOf = v => { v = v.filter(x => x != null); return v.length ? +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(2) : null; };
+function confOverall(rows) { return { pre: meanOf(rows.map(c => num(c.pre))), post: meanOf(rows.map(c => num(c.post))) }; }
 const confKeys = () => [...new Set(months().flatMap(m => confRows(m).map(c => confKey(c.q))))];
 function confThisMonth(m) {
   const rows = confRows(m); if (!rows.length) return '<p class="empty">No confidence scores for this month yet. Add them with Edit figures.</p>';
@@ -702,18 +711,21 @@ function confThisMonth(m) {
   const avg = ups.length ? +(ups.reduce((s, [a, b]) => s + b - a, 0) / ups.length).toFixed(1) : null;
   return `<div class="conf-key"><span><b style="background:#9a9a9a"></b>Pre-course</span><span><b style="background:#FFB500"></b>Post-course</span><span>${esc(monthName(m.month))} · out of ${sc}${avg != null ? ` · average change ${avg >= 0 ? '+' : ''}${avg}` : ''}</span></div>
     ${rows.map(c => { const a = num(c.pre), b = num(c.post), dd = a != null && b != null ? +(b - a).toFixed(1) : null;
-      return `<div class="conf"><span>${esc(c.q)}</span><div class="pp"><div><i style="width:${f(a)}%;background:#9a9a9a"></i></div><div><i style="width:${f(b)}%;background:#FFB500"></i></div></div>
-        <span class="v">${a ?? '–'} → ${b ?? '–'}${dd != null ? ` <span class="${dd >= 0 ? 'up' : 'down'}">(${dd >= 0 ? '+' : ''}${dd})</span>` : ''}</span></div>`; }).join('')}<div style="height:14px"></div>`;
+      return `<div class="conf">${confLabel(c.q)}<div class="pp"><div><i style="width:${f(a)}%;background:#9a9a9a"></i></div><div><i style="width:${f(b)}%;background:#FFB500"></i></div></div>
+        <span class="v">${a ?? '–'} → ${b ?? '–'}${dd != null ? ` <span class="${dd >= 0 ? 'up' : 'down'}">(${dd >= 0 ? '+' : ''}${dd})</span>` : ''}</span></div>`; }).join('')}
+    ${(() => { const o = confOverall(rows), od = o.pre != null && o.post != null ? +(o.post - o.pre).toFixed(1) : null;
+      return `<div class="conf tot"><span class="ql"><b>Overall (all ${rows.length} questions)</b></span><div class="pp"><div><i style="width:${f(o.pre)}%;background:#9a9a9a"></i></div><div><i style="width:${f(o.post)}%;background:#FFB500"></i></div></div>
+        <span class="v">${o.pre == null ? '–' : +o.pre.toFixed(1)} → ${o.post == null ? '–' : +o.post.toFixed(1)}${od != null ? ` <span class="${od >= 0 ? 'up' : 'down'}">(${od >= 0 ? '+' : ''}${od})</span>` : ''}</span></div>`; })()}<div style="height:14px"></div>`;
 }
 /* One filterable month-by-month panel under the scorecard; choices are saved with the month */
 function explorer(m, ch) {
   const mm = MEASURES[ch.measure] ? ch.measure : 'adoption', rm = `data-rm="${esc(m.id)}"`, keys = confKeys(), cq = keys.includes(ch.cq) ? ch.cq : 'avg';
-  const title = mm === 'adoption' ? `Adoption · ${regLabel(ch.region)}${ch.proc === 'Both' ? '' : ' ' + ch.proc}` : mm === 'conf' ? `Confidence before and after the lab · ${cq === 'avg' ? 'average of all questions' : cq}` : MEASURES[mm];
+  const title = mm === 'adoption' ? `Adoption · ${regLabel(ch.region)}${ch.proc === 'Both' ? '' : ' ' + ch.proc}` : mm === 'conf' ? `Confidence before and after the lab · ${cq === 'avg' ? 'overall, all 3 questions' : cq}` : MEASURES[mm];
   return `<section class="rpt-sec"><h3>2. Month by month · ${esc(title)}</h3>
     <div class="noexp"><div class="ctrl"><span class="lbl">Show</span>${ctrlChips('measure', Object.entries(MEASURES), mm, rm)}</div>
     ${mm === 'adoption' ? `<div class="ctrl"><span class="lbl">Region</span>${ctrlChips('region', regionOpts, ch.region, rm)}${compareChip()}</div>
     <div class="ctrl"><span class="lbl">Procedure</span>${ctrlChips('proc', [['TKA', 'TKA'], ['THA', 'THA'], ['Both', 'Both']], ch.proc, rm)}</div>` : ''}
-    ${mm === 'conf' ? `<div class="ctrl"><span class="lbl">Question</span>${ctrlChips('cq', [['avg', 'Average'], ...keys.map(k => [k, k])], cq, rm)}</div>` : ''}</div>
+    ${mm === 'conf' ? `<div class="ctrl"><span class="lbl">Question</span>${ctrlChips('cq', [['avg', 'Overall (all 3)'], ...keys.map(k => [k, k])], cq, rm)}</div>` : ''}</div>
     ${mm === 'conf' ? confThisMonth(m) : ''}
     ${chartBlock(mm, mm === 'conf' ? cq : ch.region, ch.proc, m.month)}</section>`;
 }
@@ -734,7 +746,7 @@ function monthText(m) {
   for (const p of PROCS) L.push(`${p} adoption: SSP ${pct(adopt(m, 'SSP', p))}${dd(adopt(m, 'SSP', p), adopt(pm, 'SSP', p))} · AUS ${pct(adopt(m, 'AUS', p))} · NZ ${pct(adopt(m, 'NZ', p))} (target ${TARGET[p]}%)`);
   L.push('', 'By state:'); ['NSW/ACT', 'VIC/TAS/SA', 'QLD', 'WA'].forEach(r => L.push(`  • ${r}: TKA ${pct(adopt(m, r, 'TKA'))}, THA ${pct(adopt(m, r, 'THA'))}`));
   L.push('', `Lab NPS: ${nfmt(num(m.nps))} (target ${MTARGET.nps}) · Average lab rating: ${num(m.rating) ?? '–'}/10 (target ${MTARGET.rating})`, `Surgeons trained: ${nfmt(num(m.trained))} · Faculty engaged: ${nfmt(num(m.faculty))}${m.facultyNames ? ` (${m.facultyNames})` : ''}`);
-  const cr = confRows(m); if (cr.length) { L.push('', `Confidence before → after (out of ${num(m.confScale) || 5}):`); cr.forEach(c => L.push(`  • ${c.q}: ${c.pre ?? '–'} → ${c.post ?? '–'}`)); }
+  const cr = confRows(m); if (cr.length) { L.push('', `Confidence before → after (out of ${num(m.confScale) || 5}):`); cr.forEach(c => L.push(`  • ${confKey(c.q)}: ${c.pre ?? '–'} → ${c.post ?? '–'}`)); const o = confOverall(cr); L.push(`  • Overall (all ${cr.length} questions): ${o.pre == null ? '–' : +o.pre.toFixed(1)} → ${o.post == null ? '–' : +o.post.toFixed(1)}`); }
   PROCS.map(p => movers(m, pm, p)).filter(Boolean).forEach(c => L.push(`${c.label}: ${c.main}`));
   if (m.highlights) L.push('', 'Highlights:', m.highlights);
   return L.join('\n');
@@ -818,7 +830,8 @@ function brandReportHTML(m, logo, runner) {
   const nm = ch.nm === 'rating' ? 'rating' : 'nps';
   const rows = confRows(m), sc = num(m.confScale) || 5, keys = confKeys(), cq = keys.includes(ch.cq) ? ch.cq : 'avg';
   const confBars = rows.map(c => { const a = num(c.pre), b = num(c.post), w = v => v == null ? 0 : Math.max(0, Math.min(100, v / sc * 100));
-    return `<div class="cf"><div class="cq">${esc(c.q)}</div><div class="cb"><div class="tt"><i style="width:${w(a)}%;background:${BRAND.gray}"></i></div><div class="tt"><i style="width:${w(b)}%;background:${BRAND.gold}"></i></div></div><div class="cv">${a ?? '–'} → ${b ?? '–'}</div></div>`; }).join('');
+    return `<div class="cf"><div class="cq"><b>${esc(confKey(c.q))}</b>${confFull(c.q) ? `<br><small>${esc(confFull(c.q))}</small>` : ''}</div><div class="cb"><div class="tt"><i style="width:${w(a)}%;background:${BRAND.gray}"></i></div><div class="tt"><i style="width:${w(b)}%;background:${BRAND.gold}"></i></div></div><div class="cv">${a ?? '–'} → ${b ?? '–'}</div></div>`; }).join('') + (rows.length ? (() => { const o = confOverall(rows), w = v => v == null ? 0 : Math.max(0, Math.min(100, v / sc * 100));
+    return `<div class="cf" style="border-top:2px solid #000;border-bottom:0"><div class="cq"><b>Overall (all ${rows.length} questions)</b></div><div class="cb"><div class="tt"><i style="width:${w(o.pre)}%;background:${BRAND.gray}"></i></div><div class="tt"><i style="width:${w(o.post)}%;background:${BRAND.gold}"></i></div></div><div class="cv"><b>${o.pre == null ? '–' : +o.pre.toFixed(1)} → ${o.post == null ? '–' : +o.post.toFixed(1)}</b></div></div>`; })() : '');
   return `<!DOCTYPE html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SSP adoption report – ${esc(monthName(m.month))}</title>
 <link href="https://fonts.googleapis.com/css2?family=Arvo&family=Archivo+Black&family=Caladea:wght@400;700&display=swap" rel="stylesheet">
@@ -902,7 +915,7 @@ ${chart(nm, 'SSP', 'Both', 230)}${legend([[nm === 'rating' ? BRAND.purple : BRAN
 
 <section><h2>Confidence before and after the lab</h2><p class="sub">Average scores out of ${sc}, ${esc(monthName(m.month))}.</p>
 ${rows.length ? `${legend([[BRAND.gray, 'Pre-course'], [BRAND.gold, 'Post-course']])}${confBars}` : '<p class="none">No confidence scores for this month.</p>'}
-${keys.length ? `<div class="cw"><h3>Month by month: ${cq === 'avg' ? 'average of all questions' : esc(cq)}</h3>${chart('conf', cq, 'Both', 220)}${legend([[BRAND.gray, 'Pre-course'], [BRAND.gold, 'Post-course']])}</div>` : ''}</section>
+${keys.length ? `<div class="cw"><h3>Month by month: ${cq === 'avg' ? 'overall, all 3 questions' : esc(cq)}</h3>${chart('conf', cq, 'Both', 220)}${legend([[BRAND.gray, 'Pre-course'], [BRAND.gold, 'Post-course']])}</div>` : ''}</section>
 
 
 <footer><p>Source: SSP monthly adoption report, Mako Surgeon Education. Stryker’s confidential information – for internal use only.</p>
@@ -922,13 +935,17 @@ const EV_REG = ['NSW/ACT', 'VIC/TAS/SA', 'QLD', 'WA', 'NZ', 'National'];
 const EV_APPS = ['TKA', 'THA', 'PKA', 'TKA + THA', 'TKA + PKA + THA', 'Other'];
 const NOTE_CATS = ['Key fact', 'Data point', 'Process change', 'People and contacts', 'Win', 'Reminder', 'Other'];
 FIELDS.event = [['title', 'Event name', 'text', 'full'], ['date', 'Date', 'date'], ['venue', 'Venue', 'text'], ['type', 'Type', EV_TYPES], ['region', 'Region', EV_REG], ['app', 'Application', EV_APPS],
-  ['trained', 'Surgeons trained', 'num'], ['nps', 'NPS', 'num'], ['rating', 'Average rating (out of 10)', 'num'], ['confPre', 'Confidence before (average score)', 'num'], ['confPost', 'Confidence after (average score)', 'num'],
+  ['trained', 'Surgeons trained', 'num'], ['nps', 'NPS', 'num'], ['rating', 'Average rating (out of 10)', 'num'], ['c1Pre', 'Q1 CT planning: before', 'num'], ['c1Post', 'Q1 CT planning: after', 'num'], ['c2Pre', 'Q2 Intraoperative workflow: before', 'num'], ['c2Post', 'Q2 Intraoperative workflow: after', 'num'],
+  ['c3Pre', 'Q3 Surgical technique: before', 'num'], ['c3Post', 'Q3 Surgical technique: after', 'num'],
   ['tka', 'TKA adoption %', 'num'], ['tha', 'THA adoption %', 'num'], ['notes', 'Notes', 'area', 'full']];
 FIELDS.note = [['title', 'What to remember', 'text', 'full'], ['date', 'Date', 'date'], ['category', 'Category', NOTE_CATS], ['pinned', 'Pin to the top', ['No', 'Yes']], ['notes', 'Details', 'area big', 'full']];
 NAMES.event = 'event'; NAMES.note = 'thing to remember';
 const EV_M = { nps: ['NPS', '', 85, '#FFB500'], rating: ['Average rating', '/10', 9.5, '#85458A'], conf: ['Confidence', '', null], tka: ['TKA adoption', '%', 50, '#FFB500'], tha: ['THA adoption', '%', 25, '#85458A'], trained: ['Surgeons trained', '', null, '#AF6D04'] };
 const EV_BY = { event: 'Each event', month: 'Month', quarter: 'Quarter', region: 'Region', type: 'Type' };
-S.ev = { m: 'nps', by: 'event', reg: [], type: [], app: [], q: 'all', yr: '2026' };
+S.ev = { m: 'nps', by: 'event', reg: [], type: [], app: [], q: 'all', yr: '2026', cq: 'all' };
+const EV_CQ = [['c1', 'CT planning'], ['c2', 'Intraoperative workflow'], ['c3', 'Surgical technique']];
+const evConf = (e, side) => { const v = EV_CQ.map(([k]) => num(e[k + side])).filter(x => x != null); return v.length ? +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(2) : num(e['conf' + side]); };
+const evNum = (e, f) => f === 'confPre' ? evConf(e, 'Pre') : f === 'confPost' ? evConf(e, 'Post') : num(e[f]);
 S.nc = 'All';
 const evQ = e => Math.floor((+(e.date || '').slice(5, 7) - 1) / 3) + 1;
 const evYears = () => [...new Set(all('event').map(e => (e.date || '').slice(0, 4)).filter(Boolean).concat('2026'))].sort();
@@ -938,7 +955,7 @@ function evList() {
     && (!f.reg.length || f.reg.includes(e.region)) && (!f.type.length || f.type.includes(e.type)) && (!f.app.length || f.app.includes(e.app)) && match(e))
     .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.title || '').localeCompare(b.title || ''));
 }
-const evAgg = (es, f) => { const v = es.map(e => num(e[f])).filter(x => x != null); if (!v.length) return null; const s = v.reduce((a, b) => a + b, 0); return f === 'trained' ? s : +(s / v.length).toFixed(2); };
+const evAgg = (es, f) => { const v = es.map(e => evNum(e, f)).filter(x => x != null); if (!v.length) return null; const s = v.reduce((a, b) => a + b, 0); return f === 'trained' ? s : +(s / v.length).toFixed(2); };
 function evGroups(l) {
   const by = S.ev.by, m = new Map();
   const key = e => by === 'event' ? e.id : by === 'month' ? e.date.slice(0, 7) : by === 'quarter' ? 'Q' + evQ(e) : by === 'region' ? (e.region || 'No region') : (e.type || 'No type');
@@ -948,7 +965,7 @@ function evGroups(l) {
   if (ord) gs.sort((a, b) => (ord.indexOf(a.k) + 1 || 99) - (ord.indexOf(b.k) + 1 || 99)); else if (by !== 'event') gs.sort((a, b) => a.k.localeCompare(b.k));
   return gs;
 }
-const evSeries = m => m === 'conf' ? [['Before', 'confPre', '#B2B4AE'], ['After', 'confPost', '#FFB500']] : [[EV_M[m][0], m, EV_M[m][3]]];
+const evSeries = m => m === 'conf' ? (S.ev.cq === 'all' ? [['Before', 'confPre', '#B2B4AE'], ['After', 'confPost', '#FFB500']] : [['Before', S.ev.cq + 'Pre', '#B2B4AE'], ['After', S.ev.cq + 'Post', '#FFB500']]) : [[EV_M[m][0], m, EV_M[m][3]]];
 function evChartSVG(W, H) {
   const m = S.ev.m, gs = evGroups(evList()), ser = evSeries(m);
   const data = ser.map(([n, f, c]) => ({ n, c, v: gs.map(g => evAgg(g.es, f)) }));
@@ -1002,9 +1019,19 @@ function vEvents() {
   const a = fld => evAgg(l, fld), cp = a('confPre'), cq = a('confPost');
   const kv = `<div class="evkv"><div><strong>${l.length}</strong><span>Events</span></div><div><strong>${a('trained') ?? '–'}</strong><span>Surgeons trained</span></div>
     <div><strong>${a('nps') == null ? '–' : +a('nps').toFixed(0)}</strong><span>Avg NPS · target 85</span></div><div><strong>${a('rating') == null ? '–' : +a('rating').toFixed(1)}</strong><span>Avg rating /10 · target 9.5</span></div>
-    <div><strong>${cp == null && cq == null ? '–' : `${cp == null ? '–' : +cp.toFixed(1)} → ${cq == null ? '–' : +cq.toFixed(1)}`}</strong><span>Confidence before → after</span></div>
+    <div><strong>${cp == null && cq == null ? '–' : `${cp == null ? '–' : +cp.toFixed(1)} → ${cq == null ? '–' : +cq.toFixed(1)}`}</strong><span>Confidence before → after · all 3 questions</span></div>
     <div><strong>${a('tka') == null ? '–' : +a('tka').toFixed(0) + '%'}</strong><span>Avg TKA adoption · target 50%</span></div><div><strong>${a('tha') == null ? '–' : +a('tha').toFixed(0) + '%'}</strong><span>Avg THA adoption · target 25%</span></div></div>`;
+  const cqRows = EV_CQ.map(([k, n]) => ({ n, pre: evAgg(l, k + 'Pre'), post: evAgg(l, k + 'Post') })).filter(r => r.pre != null || r.post != null);
+  const cAll = { pre: a('confPre'), post: a('confPost') }, cSc = Math.max(5, Math.ceil(Math.max(0, ...[...cqRows.flatMap(r => [r.pre, r.post]), cAll.pre, cAll.post].filter(x => x != null))));
+  const cw = v => v == null ? 0 : Math.max(0, Math.min(100, v / cSc * 100)), cd = r => r.pre != null && r.post != null ? +(r.post - r.pre).toFixed(1) : null;
+  const cRow = (lab, r, cls = '') => `<div class="conf ${cls}">${lab}<div class="pp"><div><i style="width:${cw(r.pre)}%;background:#9a9a9a"></i></div><div><i style="width:${cw(r.post)}%;background:#FFB500"></i></div></div>
+    <span class="v">${r.pre == null ? '–' : +r.pre.toFixed(1)} → ${r.post == null ? '–' : +r.post.toFixed(1)}${cd(r) != null ? ` <span class="${cd(r) >= 0 ? 'up' : 'down'}">(${cd(r) >= 0 ? '+' : ''}${cd(r)})</span>` : ''}</span></div>`;
+  const confPanel = cqRows.length || cAll.pre != null || cAll.post != null ? `<div class="evconf"><h3>Confidence before and after · average across ${l.length} event${l.length === 1 ? '' : 's'}</h3>
+    <div class="conf-key"><span><b style="background:#9a9a9a"></b>Before</span><span><b style="background:#FFB500"></b>After</span></div>
+    ${cqRows.map(r => cRow(`<span class="ql"><b>${esc(r.n)}</b><small>${esc(CONF_FULL[r.n])}</small></span>`, r)).join('')}
+    ${cRow('<span class="ql"><b>Overall (all 3 questions)</b></span>', cAll, 'tot')}</div>` : '';
   const filters = `<div class="ctrl"><span class="lbl">Show</span>${Object.entries(EV_M).map(([k, v]) => evChip('m', k, v[0], f.m === k)).join('')}</div>
+    ${f.m === 'conf' ? `<div class="ctrl"><span class="lbl">Question</span>${evChip('cq', 'all', 'Overall (all 3)', f.cq === 'all')}${EV_CQ.map(([k, n]) => evChip('cq', k, n, f.cq === k)).join('')}</div>` : ''}
     <div class="ctrl"><span class="lbl">Group by</span>${Object.entries(EV_BY).map(([k, v]) => evChip('by', k, v, f.by === k)).join('')}</div>
     <div class="ctrl"><span class="lbl">Period</span>${yrs.length > 1 ? yrs.map(y => evChip('yr', y, y, f.yr === y)).join('') + '<span style="width:10px"></span>' : ''}${[['all', 'Full year'], ['Q1', 'Q1'], ['Q2', 'Q2'], ['Q3', 'Q3'], ['Q4', 'Q4']].map(([k, v]) => evChip('q', k, v, f.q === k)).join('')}</div>
     ${regsUsed.length ? `<div class="ctrl"><span class="lbl">Region</span>${evMulti('reg', regsUsed)}</div>` : ''}
@@ -1012,15 +1039,16 @@ function vEvents() {
     ${appsUsed.length > 1 ? `<div class="ctrl"><span class="lbl">Application</span>${evMulti('app', appsUsed)}</div>` : ''}`;
   const ser = evSeries(f.m), tg = EV_M[f.m][2];
   const chart = gs.length ? `<div class="evscroll"><div class="fig" data-chart data-ev style="min-width:${gs.length * (f.m === 'conf' ? 84 : 66)}px"></div></div>
-    <div class="legend2">${ser.map(([n, , c]) => `<span><b style="background:${c}"></b>${esc(n)}</span>`).join('')}${tg != null ? `<span>Dotted line = target ${tg}${f.m === 'tka' || f.m === 'tha' ? '%' : ''}</span>` : ''}${f.m !== 'conf' && f.m !== 'trained' ? '<span>Dashed line = average</span>' : ''}${f.by !== 'event' ? `<span>${f.m === 'trained' ? 'Totals' : 'Averages'} per ${esc(EV_BY[f.by].toLowerCase())}</span>` : ''}</div>`
+    <div class="legend2">${ser.map(([n, , c]) => `<span><b style="background:${c}"></b>${esc(n)}</span>`).join('')}${tg != null ? `<span>Dotted line = target ${tg}${f.m === 'tka' || f.m === 'tha' ? '%' : ''}</span>` : ''}${f.m !== 'conf' && f.m !== 'trained' ? '<span>Dashed line = average</span>' : ''}${f.by !== 'event' ? `<span>${f.m === 'trained' ? 'Totals' : 'Averages'} per ${esc(EV_BY[f.by].toLowerCase())}</span>` : ''}</div>
+    ${f.m === 'conf' ? `<ol class="cqtext">${EV_CQ.filter(([k]) => f.cq === 'all' || f.cq === k).map(([k, n], i) => `<li><b>${esc(n)}:</b> ${esc(CONF_FULL[n])}</li>`).join('')}</ol>` : ''}`
     : '<p class="empty">No events match these filters.</p>';
   const table = l.length ? `<div class="evtable"><div class="evr h"><span>Date</span><span>Event</span><span class="n">Trained</span><span class="n">NPS</span><span class="n">Rating</span><span class="n">Confidence</span><span class="n">TKA</span><span class="n">THA</span></div>
     ${l.map(e => `<button class="evr" data-edit="${esc(e.id)}"><span>${esc(fmt(e.date))}</span><span><strong>${esc(e.title)}</strong><small>${esc([e.type, e.region, e.app].filter(Boolean).join(' · '))}</small></span>
-      ${evCell(e.trained, 'trained')}${evCell(e.nps, 'nps')}${evCell(e.rating, 'rating')}<span class="n">${num(e.confPre) == null && num(e.confPost) == null ? '–' : `${num(e.confPre) ?? '–'} → ${num(e.confPost) ?? '–'}`}</span>${evCell(e.tka, 'tka')}${evCell(e.tha, 'tha')}</button>`).join('')}</div>
+      ${evCell(e.trained, 'trained')}${evCell(e.nps, 'nps')}${evCell(e.rating, 'rating')}<span class="n">${evConf(e, 'Pre') == null && evConf(e, 'Post') == null ? '–' : `${evConf(e, 'Pre') == null ? '–' : +evConf(e, 'Pre').toFixed(1)} → ${evConf(e, 'Post') == null ? '–' : +evConf(e, 'Post').toFixed(1)}`}</span>${evCell(e.tka, 'tka')}${evCell(e.tha, 'tha')}</button>`).join('')}</div>
     <p class="meta" style="margin:10px 0 0">Green = at or above target, amber = below. Click an event to edit it.</p>` : '';
   if (!any) return `<div class="panel"><div class="ph"><h2>${esc(f.yr)} events overview</h2><button class="plus" data-new="event" aria-label="Add event" title="Add event">+</button></div>
     <p class="empty">Add each ${esc(f.yr)} event with the + button: the date, type, region, and its NPS, average rating, confidence before and after, and adoption rates. They all appear here in one graph you can filter.</p></div>`;
-  return `<div class="panel"><div class="ph"><h2>${esc(f.yr)} events overview</h2><button class="plus" data-new="event" aria-label="Add event" title="Add event">+</button></div>${kv}${filters}${chart}</div>
+  return `<div class="panel"><div class="ph"><h2>${esc(f.yr)} events overview</h2><button class="plus" data-new="event" aria-label="Add event" title="Add event">+</button></div>${kv}${confPanel}${filters}${chart}</div>
     <div class="panel"><div class="ph"><h2>Events${l.length !== all('event').filter(e => (e.date || '').startsWith(f.yr)).length ? ' (filtered)' : ''}</h2><span class="meta">${l.length} shown</span></div>${table || '<p class="empty">No events match these filters.</p>'}</div>`;
 }
 
