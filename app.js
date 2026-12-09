@@ -385,7 +385,7 @@ function closeModal() { $('#scrim').classList.remove('on'); document.body.style.
 function openEditor(kind, it = null, preset = {}) {
   if (kind === 'month') return openMonthEditor(it);
   if (kind === 'lab') return openLabEditor(it);
-  S.draft = it ? JSON.parse(JSON.stringify(it)) : { kind, att: [], priority: 'Medium', status: kind === 'goal' ? 'Not started' : 'On track', unit: '%', dir: 'Higher', date: ['meeting', 'win', 'feedback'].includes(kind) ? today() : '', progress: 0, ...preset };
+  S.draft = it ? JSON.parse(JSON.stringify(it)) : { kind, att: [], priority: 'Medium', status: kind === 'goal' ? 'Not started' : 'On track', unit: '%', dir: 'Higher', date: ['meeting', 'win', 'feedback', 'note'].includes(kind) ? today() : '', ...(kind === 'note' ? { pinned: 'No', category: S.nc === 'All' ? 'Key fact' : S.nc } : {}), progress: 0, ...preset };
   S.draft.att = S.draft.att || [];
   const d = S.draft;
   let extra = '';
@@ -407,6 +407,7 @@ function readForm() {
 function commitEditor() {
   const d = readForm(); if (!d) return;
   if (!d.title) { $('#edForm [name=title]').focus(); return; }
+  if (d.kind === 'event' && !d.date) { $('#edForm [name=date]').focus(); toast('Add the event date so it shows on the graph'); return; }
   if (d.kind === 'project' || d.kind === 'goal') d.progress = Math.max(0, Math.min(100, +d.progress || 0));
   const wasProj = d.kind === 'project'; save(d); closeModal();
   toast('Saved'); if (wasProj) openProject(d.id);
@@ -465,7 +466,7 @@ function series(measure, region, proc, upto) {
   return { xs: l.map(m => m.month), lines: ps.map(p => ({ name: `${regs[0]} ${p}`, region: regs[0], proc: p, color: PCOL[p], target: TARGET[p], pts: l.map(m => adopt(m, regs[0], p)) })) };
 }
 const chartRO = new ResizeObserver(es => es.forEach(e => drawChart(e.target)));
-function drawChart(el) { const W = el.clientWidth, H = el.clientHeight; if (!W || !H) return; el.innerHTML = chartSVG(el.dataset, W, H) || '<p class="empty" style="position:absolute;inset:0;display:grid;place-items:center;text-align:center">No figures yet.</p>'; }
+function drawChart(el) { const W = el.clientWidth, H = el.clientHeight; if (!W || !H) return; el.innerHTML = (el.dataset.ev !== undefined ? evChartSVG(W, H) : chartSVG(el.dataset, W, H)) || '<p class="empty" style="position:absolute;inset:0;display:grid;place-items:center;text-align:center">No figures yet.</p>'; }
 /* P = print palette for the branded download (no tints of gold, grey target bars, Cambria labels) */
 function chartSVG(d, W, H, P = null) {
   const sr = series(d.measure, d.region, d.proc, d.upto || '');
@@ -914,6 +915,137 @@ async function exportMonth(m) {
   await saveFile(`SSP adoption report - ${monthName(m.month)}.html`, brandReportHTML(m, logo, runner));
 }
 
+
+/* ---------- 2026 events ---------- */
+const EV_TYPES = ['Bioskills lab', 'Fellowship', 'Registrar training', 'THA 5.0 upgrade', 'Alt. PKA', 'Webinar or meeting', 'Other'];
+const EV_REG = ['NSW/ACT', 'VIC/TAS/SA', 'QLD', 'WA', 'NZ', 'National'];
+const EV_APPS = ['TKA', 'THA', 'PKA', 'TKA + THA', 'TKA + PKA + THA', 'Other'];
+const NOTE_CATS = ['Key fact', 'Data point', 'Process change', 'People and contacts', 'Win', 'Reminder', 'Other'];
+FIELDS.event = [['title', 'Event name', 'text', 'full'], ['date', 'Date', 'date'], ['venue', 'Venue', 'text'], ['type', 'Type', EV_TYPES], ['region', 'Region', EV_REG], ['app', 'Application', EV_APPS],
+  ['trained', 'Surgeons trained', 'num'], ['nps', 'NPS', 'num'], ['rating', 'Average rating (out of 10)', 'num'], ['confPre', 'Confidence before (average score)', 'num'], ['confPost', 'Confidence after (average score)', 'num'],
+  ['tka', 'TKA adoption %', 'num'], ['tha', 'THA adoption %', 'num'], ['notes', 'Notes', 'area', 'full']];
+FIELDS.note = [['title', 'What to remember', 'text', 'full'], ['date', 'Date', 'date'], ['category', 'Category', NOTE_CATS], ['pinned', 'Pin to the top', ['No', 'Yes']], ['notes', 'Details', 'area big', 'full']];
+NAMES.event = 'event'; NAMES.note = 'thing to remember';
+const EV_M = { nps: ['NPS', '', 85, '#FFB500'], rating: ['Average rating', '/10', 9.5, '#85458A'], conf: ['Confidence', '', null], tka: ['TKA adoption', '%', 50, '#FFB500'], tha: ['THA adoption', '%', 25, '#85458A'], trained: ['Surgeons trained', '', null, '#AF6D04'] };
+const EV_BY = { event: 'Each event', month: 'Month', quarter: 'Quarter', region: 'Region', type: 'Type' };
+S.ev = { m: 'nps', by: 'event', reg: [], type: [], app: [], q: 'all', yr: '2026' };
+S.nc = 'All';
+const evQ = e => Math.floor((+(e.date || '').slice(5, 7) - 1) / 3) + 1;
+const evYears = () => [...new Set(all('event').map(e => (e.date || '').slice(0, 4)).filter(Boolean).concat('2026'))].sort();
+function evList() {
+  const f = S.ev;
+  return all('event').filter(e => (e.date || '').startsWith(f.yr) && (f.q === 'all' || 'Q' + evQ(e) === f.q)
+    && (!f.reg.length || f.reg.includes(e.region)) && (!f.type.length || f.type.includes(e.type)) && (!f.app.length || f.app.includes(e.app)) && match(e))
+    .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.title || '').localeCompare(b.title || ''));
+}
+const evAgg = (es, f) => { const v = es.map(e => num(e[f])).filter(x => x != null); if (!v.length) return null; const s = v.reduce((a, b) => a + b, 0); return f === 'trained' ? s : +(s / v.length).toFixed(2); };
+function evGroups(l) {
+  const by = S.ev.by, m = new Map();
+  const key = e => by === 'event' ? e.id : by === 'month' ? e.date.slice(0, 7) : by === 'quarter' ? 'Q' + evQ(e) : by === 'region' ? (e.region || 'No region') : (e.type || 'No type');
+  l.forEach(e => { const k = key(e); if (!m.has(k)) m.set(k, []); m.get(k).push(e); });
+  const gs = [...m.entries()].map(([k, es]) => ({ k, es, label: by === 'event' ? fmt(es[0].date) : by === 'month' ? monthShort(k) : k, sub: by === 'event' ? es[0].title : `${es.length} event${es.length > 1 ? 's' : ''}` }));
+  const ord = by === 'region' ? EV_REG : by === 'type' ? EV_TYPES : null;
+  if (ord) gs.sort((a, b) => (ord.indexOf(a.k) + 1 || 99) - (ord.indexOf(b.k) + 1 || 99)); else if (by !== 'event') gs.sort((a, b) => a.k.localeCompare(b.k));
+  return gs;
+}
+const evSeries = m => m === 'conf' ? [['Before', 'confPre', '#B2B4AE'], ['After', 'confPost', '#FFB500']] : [[EV_M[m][0], m, EV_M[m][3]]];
+function evChartSVG(W, H) {
+  const m = S.ev.m, gs = evGroups(evList()), ser = evSeries(m);
+  const data = ser.map(([n, f, c]) => ({ n, c, v: gs.map(g => evAgg(g.es, f)) }));
+  const vals = data.flatMap(d => d.v).filter(v => v != null);
+  if (!vals.length) return '';
+  const [, unit, target] = EV_M[m], pc = unit === '%' ? '%' : '';
+  let lo = Math.min(0, ...vals), hi = Math.max(...vals, target ?? 0);
+  if (m === 'tka' || m === 'tha') hi = Math.min(100, Math.ceil(hi * 1.15 / 20) * 20) || 20;
+  else if (m === 'rating') hi = 10;
+  else if (m === 'nps') hi = Math.min(100, Math.ceil(hi * 1.1 / 10) * 10) || 10;
+  else if (m === 'conf') hi = Math.max(5, Math.ceil(hi));
+  else hi = Math.ceil(hi * 1.2) || 1;
+  if (lo < 0) lo = Math.floor(lo * 1.1 / 10) * 10;
+  const lines = m !== 'conf' && m !== 'trained' && vals.length > 1, small = W < 420, L = small ? 32 : 44, R = target != null || lines ? 76 : 10, T = 26, B = 46, n = gs.length, k = data.length;
+  const Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo)), gw = (W - L - R) / n;
+  const bw = Math.max(8, Math.min(56, gw * .7 / k)), gap = k > 1 ? 4 : 0, dp = m === 'rating' || m === 'conf' ? 1 : 0;
+  let g = '';
+  const nT = m === 'conf' && hi - lo <= 10 ? hi - lo : 4;
+  for (let i = 0; i <= nT; i++) { const v = lo + (hi - lo) * i / nT, y = Y(v); g += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L - 6}" y="${y + 4}" text-anchor="end" font-size="11.5" fill="var(--mute)">${+v.toFixed(dp)}${pc}</text>`; }
+  const y0 = Y(Math.max(lo, 0)), maxCh = Math.max(4, Math.floor(gw / 7));
+  gs.forEach((gr, i) => {
+    const cx = L + gw * i + gw / 2;
+    g += `<text x="${cx}" y="${H - 26}" text-anchor="middle" font-size="12" font-weight="600" fill="var(--ink)">${esc(gr.label)}</text>`;
+    const s = gr.sub.length > maxCh ? gr.sub.slice(0, maxCh - 1) + '…' : gr.sub;
+    g += `<text x="${cx}" y="${H - 10}" text-anchor="middle" font-size="11" fill="var(--mute)">${esc(s)}</text>`;
+    data.forEach((d, j) => {
+      const v = d.v[i]; if (v == null) return;
+      const x = cx - (k * bw + (k - 1) * gap) / 2 + j * (bw + gap), yv = Y(v), top = Math.min(yv, y0);
+      g += `<rect x="${x}" y="${top}" width="${bw}" height="${Math.max(Math.abs(y0 - yv), 1.5)}" rx="${Math.min(6, bw / 3)}" fill="${d.c}"><title>${esc(gr.sub)}: ${d.n} ${v}${pc}</title></rect>`;
+      g += `<text x="${x + bw / 2}" y="${top - 6}" text-anchor="middle" font-size="${bw < 22 ? 10.5 : 12.5}" font-weight="700" fill="var(--ink)">${+v.toFixed(dp)}${pc}</text>`;
+    });
+  });
+  const yt = target != null ? Y(target) : null;
+  if (yt != null) g += `<line x1="${L}" x2="${W - R + 4}" y1="${yt}" y2="${yt}" stroke="var(--ink)" stroke-width="2.2" stroke-dasharray="1 5" stroke-linecap="round"/><text x="${W - R + 8}" y="${yt + 4}" font-size="11.5" font-weight="700" fill="var(--ink)">Target ${target}${pc}</text>`;
+  if (lines) { const av = vals.reduce((a, b) => a + b, 0) / vals.length, ya = Y(av); let yl = ya + 4; if (yt != null && Math.abs(yl - (yt + 4)) < 14) yl = ya > yt ? yt + 18 : yt - 10;
+    g += `<line x1="${L}" x2="${W - R + 4}" y1="${ya}" y2="${ya}" stroke="${EV_M[m][3]}" stroke-width="1.6" stroke-dasharray="7 5"/><text x="${W - R + 8}" y="${yl}" font-size="11.5" font-weight="700" fill="var(--mute)">Avg ${+av.toFixed(dp)}${pc}</text>`; }
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(EV_M[m][0])} by ${esc(EV_BY[S.ev.by].toLowerCase())}" font-family="Poppins, sans-serif">${g}</svg>`;
+}
+const evChip = (k, v, label, on) => `<button class="chip ${on ? 'on' : ''}" data-ek="${k}" data-evv="${esc(v)}">${esc(label)}</button>`;
+const evMulti = (k, opts) => evChip(k, 'All', 'All', !S.ev[k].length) + opts.map(o => evChip(k, o, o, S.ev[k].includes(o))).join('');
+function evCell(v, f) {
+  const x = num(v); if (x == null) return '<span class="n">–</span>';
+  const t = EV_M[f]?.[2], u = f === 'tka' || f === 'tha' ? '%' : '';
+  return `<span class="n ${t == null ? '' : x >= t ? 'ok' : 'lo'}">${x}${u}</span>`;
+}
+function vEvents() {
+  const any = all('event').some(e => (e.date || '').startsWith(S.ev.yr));
+  const l = evList(), f = S.ev, gs = evGroups(l), yrs = evYears();
+  const used = k => [...new Set(all('event').filter(e => (e.date || '').startsWith(f.yr)).map(e => e[k]).filter(Boolean))];
+  const typesUsed = EV_TYPES.filter(t => used('type').includes(t)), appsUsed = EV_APPS.filter(a => used('app').includes(a)), regsUsed = EV_REG.filter(r => used('region').includes(r));
+  const a = fld => evAgg(l, fld), cp = a('confPre'), cq = a('confPost');
+  const kv = `<div class="evkv"><div><strong>${l.length}</strong><span>Events</span></div><div><strong>${a('trained') ?? '–'}</strong><span>Surgeons trained</span></div>
+    <div><strong>${a('nps') == null ? '–' : +a('nps').toFixed(0)}</strong><span>Avg NPS · target 85</span></div><div><strong>${a('rating') == null ? '–' : +a('rating').toFixed(1)}</strong><span>Avg rating /10 · target 9.5</span></div>
+    <div><strong>${cp == null && cq == null ? '–' : `${cp == null ? '–' : +cp.toFixed(1)} → ${cq == null ? '–' : +cq.toFixed(1)}`}</strong><span>Confidence before → after</span></div>
+    <div><strong>${a('tka') == null ? '–' : +a('tka').toFixed(0) + '%'}</strong><span>Avg TKA adoption · target 50%</span></div><div><strong>${a('tha') == null ? '–' : +a('tha').toFixed(0) + '%'}</strong><span>Avg THA adoption · target 25%</span></div></div>`;
+  const filters = `<div class="ctrl"><span class="lbl">Show</span>${Object.entries(EV_M).map(([k, v]) => evChip('m', k, v[0], f.m === k)).join('')}</div>
+    <div class="ctrl"><span class="lbl">Group by</span>${Object.entries(EV_BY).map(([k, v]) => evChip('by', k, v, f.by === k)).join('')}</div>
+    <div class="ctrl"><span class="lbl">Period</span>${yrs.length > 1 ? yrs.map(y => evChip('yr', y, y, f.yr === y)).join('') + '<span style="width:10px"></span>' : ''}${[['all', 'Full year'], ['Q1', 'Q1'], ['Q2', 'Q2'], ['Q3', 'Q3'], ['Q4', 'Q4']].map(([k, v]) => evChip('q', k, v, f.q === k)).join('')}</div>
+    ${regsUsed.length ? `<div class="ctrl"><span class="lbl">Region</span>${evMulti('reg', regsUsed)}</div>` : ''}
+    ${typesUsed.length > 1 ? `<div class="ctrl"><span class="lbl">Type</span>${evMulti('type', typesUsed)}</div>` : ''}
+    ${appsUsed.length > 1 ? `<div class="ctrl"><span class="lbl">Application</span>${evMulti('app', appsUsed)}</div>` : ''}`;
+  const ser = evSeries(f.m), tg = EV_M[f.m][2];
+  const chart = gs.length ? `<div class="evscroll"><div class="fig" data-chart data-ev style="min-width:${gs.length * (f.m === 'conf' ? 84 : 66)}px"></div></div>
+    <div class="legend2">${ser.map(([n, , c]) => `<span><b style="background:${c}"></b>${esc(n)}</span>`).join('')}${tg != null ? `<span>Dotted line = target ${tg}${f.m === 'tka' || f.m === 'tha' ? '%' : ''}</span>` : ''}${f.m !== 'conf' && f.m !== 'trained' ? '<span>Dashed line = average</span>' : ''}${f.by !== 'event' ? `<span>${f.m === 'trained' ? 'Totals' : 'Averages'} per ${esc(EV_BY[f.by].toLowerCase())}</span>` : ''}</div>`
+    : '<p class="empty">No events match these filters.</p>';
+  const table = l.length ? `<div class="evtable"><div class="evr h"><span>Date</span><span>Event</span><span class="n">Trained</span><span class="n">NPS</span><span class="n">Rating</span><span class="n">Confidence</span><span class="n">TKA</span><span class="n">THA</span></div>
+    ${l.map(e => `<button class="evr" data-edit="${esc(e.id)}"><span>${esc(fmt(e.date))}</span><span><strong>${esc(e.title)}</strong><small>${esc([e.type, e.region, e.app].filter(Boolean).join(' · '))}</small></span>
+      ${evCell(e.trained, 'trained')}${evCell(e.nps, 'nps')}${evCell(e.rating, 'rating')}<span class="n">${num(e.confPre) == null && num(e.confPost) == null ? '–' : `${num(e.confPre) ?? '–'} → ${num(e.confPost) ?? '–'}`}</span>${evCell(e.tka, 'tka')}${evCell(e.tha, 'tha')}</button>`).join('')}</div>
+    <p class="meta" style="margin:10px 0 0">Green = at or above target, amber = below. Click an event to edit it.</p>` : '';
+  if (!any) return `<div class="panel"><div class="ph"><h2>${esc(f.yr)} events overview</h2><button class="plus" data-new="event" aria-label="Add event" title="Add event">+</button></div>
+    <p class="empty">Add each ${esc(f.yr)} event with the + button: the date, type, region, and its NPS, average rating, confidence before and after, and adoption rates. They all appear here in one graph you can filter.</p></div>`;
+  return `<div class="panel"><div class="ph"><h2>${esc(f.yr)} events overview</h2><button class="plus" data-new="event" aria-label="Add event" title="Add event">+</button></div>${kv}${filters}${chart}</div>
+    <div class="panel"><div class="ph"><h2>Events${l.length !== all('event').filter(e => (e.date || '').startsWith(f.yr)).length ? ' (filtered)' : ''}</h2><span class="meta">${l.length} shown</span></div>${table || '<p class="empty">No events match these filters.</p>'}</div>`;
+}
+
+/* ---------- to remember ---------- */
+function noteCard(n) {
+  const pin = n.pinned === 'Yes';
+  return `<div class="note ${pin ? 'pin' : ''}"><div class="nh"><span class="meta">${n.date ? esc(fmt(n.date, { day: 'numeric', month: 'short', year: 'numeric' })) : ''}${n.category ? ` <span class="ncat">${esc(n.category)}</span>` : ''}</span>
+    <button class="pinb" data-pin="${esc(n.id)}" aria-pressed="${pin}">${pin ? 'Pinned' : 'Pin'}</button></div>
+    <button class="nt" data-edit="${esc(n.id)}">${esc(n.title)}</button>${n.notes ? `<p>${esc(n.notes)}</p>` : ''}${attHtml(n.att)}</div>`;
+}
+function vNotes() {
+  const allN = all('note'), l = allN.filter(n => (S.nc === 'All' || n.category === S.nc) && match(n)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+  const pins = l.filter(n => n.pinned === 'Yes'), rest = l.filter(n => n.pinned !== 'Yes');
+  const byM = new Map(); rest.forEach(n => { const k = (n.date || '').slice(0, 7) || 'No date'; if (!byM.has(k)) byM.set(k, []); byM.get(k).push(n); });
+  return `<div class="panel"><div class="ph"><h2>Updates to remember</h2><button class="plus" data-new="note" aria-label="Add with details" title="Add with details and attachments">+</button></div>
+    <p class="meta" style="margin:-4px 0 12px">Jot down important facts and information as the year goes. Use + for longer notes, links and files.</p>
+    <div class="qn"><input class="evinp" id="qnText" placeholder="e.g. Fellowship intake for 2027 confirmed at 12 places" aria-label="What to remember">
+    <select class="evinp" id="qnCat" aria-label="Category">${NOTE_CATS.map(c => `<option ${c === (S.nc === 'All' ? 'Key fact' : S.nc) ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+    <label class="meta" style="display:flex;gap:6px;align-items:center;font-weight:600"><input type="checkbox" id="qnPin"> Pin</label><button class="btn" id="qnAdd">Add</button></div></div>
+    <div class="chips" style="margin-bottom:6px">${['All', ...NOTE_CATS].map(c => `<button class="chip ${S.nc === c ? 'on' : ''}" data-nc="${esc(c)}">${esc(c)} <span style="opacity:.7">${c === 'All' ? allN.length : allN.filter(n => n.category === c).length}</span></button>`).join('')}</div>
+    ${!l.length ? `<div class="panel"><p class="empty">${allN.length ? 'Nothing matches.' : 'Nothing saved yet. Type your first fact above and press Add.'}</p></div>` : ''}
+    ${pins.length ? `<div class="mhead">Pinned</div><div class="notes">${pins.map(noteCard).join('')}</div>` : ''}
+    ${[...byM.entries()].map(([k, ns]) => `<div class="mhead">${k === 'No date' ? k : esc(monthName(k))}</div><div class="notes">${ns.map(noteCard).join('')}</div>`).join('')}`;
+}
+
 /* ---------- render ---------- */
 const focusKey = el => { if (!el || !el.dataset) return null; const d = el.dataset;
   return d.ln ? `[data-ln="${d.ln}"]` : d.lab ? `[data-lab="${d.lab}"]` : d.sf ? `[data-sp="${d.sp}"][data-sf="${d.sf}"]` : null; };
@@ -922,7 +1054,7 @@ function render() {
   const fa = document.activeElement, fkey = focusKey(fa), fval = fa && 'value' in fa ? fa.value : null; let fsel = null; try { fsel = fa && fa.selectionStart != null ? [fa.selectionStart, fa.selectionEnd] : null; } catch {}
   document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + v));
   renderHero();
-  $('#main').innerHTML = ({ overview: vOverview, meetings: vMeetings, todos: vTodos, projects: vProjects, tracking: vTracking, review: vReview, monthly: vMonthly }[v] || vOverview)();
+  $('#main').innerHTML = ({ overview: vOverview, meetings: vMeetings, todos: vTodos, projects: vProjects, tracking: vTracking, review: vReview, monthly: vMonthly, events: vEvents, notes: vNotes }[v] || vOverview)();
   drawSparks();
   document.querySelectorAll('[data-chart]').forEach(el => { chartRO.observe(el); drawChart(el); });
   if (fkey) { const n = document.querySelector('#main ' + fkey); if (n && n !== fa) { if (fval != null && n.value !== fval) n.value = fval; n.focus(); try { if (fsel) n.setSelectionRange(fsel[0], fsel[1]); } catch {} } }
@@ -930,7 +1062,7 @@ function render() {
   const open = $('#scrim.on #postUpd');
   if (open && S.draft?.kind === 'update') { const txt = $('#edForm [name=text]')?.value || ''; if (!txt && !S.draft.att.length) openProject(S.draft.projectId); }
 }
-function route() { if (location.hash.slice(1) !== 'monthly') { S.month = null; S.labView = null; S.mtab = 'report'; } const h = location.hash.slice(1); S.view = ['overview', 'meetings', 'todos', 'projects', 'tracking', 'monthly', 'review'].includes(h) ? h : 'overview'; render(); }
+function route() { if (location.hash.slice(1) !== 'monthly') { S.month = null; S.labView = null; S.mtab = 'report'; } const h = location.hash.slice(1); S.view = ['overview', 'meetings', 'todos', 'projects', 'notes', 'tracking', 'monthly', 'events', 'review'].includes(h) ? h : 'overview'; render(); }
 addEventListener('hashchange', route);
 
 /* ---------- events ---------- */
@@ -948,6 +1080,9 @@ document.addEventListener('click', async e => {
   if (ds.tf && !ds.go) { S.tf = ds.tf; render(); return; }
   if (ds.go) { if (ds.tf) S.tf = ds.tf; closeModal(); go(ds.go); return; }
   if (ds.mtab) { S.mtab = ds.mtab; render(); return; }
+  if (ds.ek) { const k = ds.ek, v = ds.evv; if (['reg', 'type', 'app'].includes(k)) { if (v === 'All') S.ev[k] = []; else { const c = S.ev[k]; S.ev[k] = c.includes(v) ? c.filter(x => x !== v) : [...c, v]; } } else S.ev[k] = v; render(); return; }
+  if (ds.nc) { S.nc = ds.nc; render(); return; }
+  if (ds.pin) { const n = byId(ds.pin); if (n) { save({ ...n, pinned: n.pinned === 'Yes' ? 'No' : 'Yes' }); } return; }
   if (ds.newlab !== undefined) { openLabEditor(); return; }
   if (ds.labcheck) { closeModal(); S.labView = ds.labcheck; S.month = null; if (S.view !== 'monthly') go('monthly'); else render(); window.scrollTo(0, 0); return; }
   if (ds.labreport) { const l = byId(ds.labreport); if (!l) return; const mo = months().find(x => x.month === labMonthOf(l));
@@ -982,6 +1117,8 @@ document.addEventListener('click', async e => {
     case 'cancelBtn': closeModal(); render(); break;
     case 'saveBtn': commitEditor(); break;
     case 'saveMonth': commitMonth(); break;
+    case 'qnAdd': { const t = $('#qnText').value.trim(); if (!t) { $('#qnText').focus(); break; }
+      save({ kind: 'note', title: t, category: $('#qnCat').value, date: today(), pinned: $('#qnPin').checked ? 'Yes' : 'No', notes: '', att: [] }); toast('Saved'); setTimeout(() => $('#qnText')?.focus(), 30); break; }
     case 'saveLab': commitLab(); break;
     case 'addCq': { const d = collectMonth(); d.confidence.push({ q: '', pre: '', post: '' }); openMonthEditor(d, true); setTimeout(() => { const q = document.querySelectorAll('#edForm [data-cf=q]'); q[q.length - 1]?.focus(); }, 40); break; }
     case 'copyCq': { const d = collectMonth(); const src = months().filter(x => x.id !== d.id && confRows(x).length && (!d.month || x.month < d.month)).at(-1) || months().filter(x => x.id !== d.id && confRows(x).length).at(-1);
@@ -1051,6 +1188,7 @@ document.addEventListener('submit', e => {
   else if (f.id === 'edForm') { if ($('#postUpd')) $('#postUpd').click(); else if (S.draft?.kind === 'month') commitMonth(); else if (S.draft?.kind === 'lab') commitLab(); else commitEditor(); }
 });
 document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.id === 'qnText') { e.preventDefault(); $('#qnAdd').click(); return; }
   if (e.key === 'Escape' && $('#scrim.on')) { closeModal(); render(); }
   if (e.key === 'Enter' && e.target.matches('.mtg')) e.target.click();
 });
