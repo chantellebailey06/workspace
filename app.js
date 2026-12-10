@@ -454,8 +454,8 @@ const nfmt = v => v == null ? '–' : (+v).toLocaleString('en-AU');
 function missingFields(m) { const o = []; REGIONS.forEach(r => PROCS.forEach(p => { if (adopt(m, r, p) == null) o.push(`${r} ${p}`); })); ['trained', 'nps', 'rating', 'faculty'].forEach(k => { if (num(m[k]) == null) o.push(MEASURES[k]); }); return o; }
 S.rep = { region: 'SSP', proc: 'Both', measure: 'adoption' }; S.month = null;
 function deltaHtml(v, pv, unit) { if (v == null || pv == null) return ''; const d = +(v - pv).toFixed(1); if (!d) return '<span class="dl">no change</span>'; return `<span class="dl ${d > 0 ? 'up' : 'down'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d)}${unit}</span>`; }
-function series(measure, region, proc, upto) {
-  const l = months().filter(m => !upto || m.month <= upto);
+function series(measure, region, proc, upto, from = '') {
+  const l = months().filter(m => (!upto || m.month <= upto) && (!from || m.month >= from));
   if (measure === 'conf') {
     const val = (m, f) => { const v = confRows(m).filter(c => region === 'avg' || confKey(c.q) === region).map(c => num(c[f])).filter(x => x != null); return v.length ? +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(2) : null; };
     return { xs: l.map(m => m.month), scale: Math.max(5, ...l.map(m => num(m.confScale) || 5)), lines: [{ name: 'Pre-course', color: '#9a9a9a', pts: l.map(m => val(m, 'pre')) }, { name: 'Post-course', color: '#FFB500', pts: l.map(m => val(m, 'post')) }] };
@@ -469,7 +469,7 @@ const chartRO = new ResizeObserver(es => es.forEach(e => drawChart(e.target)));
 function drawChart(el) { const W = el.clientWidth, H = el.clientHeight; if (!W || !H) return; el.innerHTML = (el.dataset.ev !== undefined ? evChartSVG(W, H) : chartSVG(el.dataset, W, H)) || '<p class="empty" style="position:absolute;inset:0;display:grid;place-items:center;text-align:center">No figures yet.</p>'; }
 /* P = print palette for the branded download (no tints of gold, grey target bars, Cambria labels) */
 function chartSVG(d, W, H, P = null) {
-  const sr = series(d.measure, d.region, d.proc, d.upto || '');
+  const sr = series(d.measure, d.region, d.proc, d.upto || '', d.from || '');
   const vals = sr.lines.flatMap(l => l.pts).filter(v => v != null);
   if (!vals.length) return '';
   const C = P || { grid: 'var(--line)', mute: 'var(--mute)', ink: 'var(--ink)', font: 'Poppins, sans-serif' };
@@ -535,7 +535,7 @@ function vMonthly() {
   if (S.labView && byId(S.labView)) return vLabPage(byId(S.labView));
   if (S.month && byId(S.month)) return vMonth(byId(S.month));
   const l = months().slice().reverse().filter(match), r = S.rep;
-  return `${vLabs()}<div class="panel"><div class="ph"><h2>Month by month</h2></div>
+  return `${vLabs()}<div class="panel"><div class="ph"><h2>Month by month</h2><span style="display:flex;gap:8px;flex-wrap:wrap">${yearsOfMonths().map(y => `<button class="btn sm" data-dlyear="${esc(y)}">Download ${esc(y)} full-year report</button>`).join('')}</span></div>
     <div class="ctrl"><span class="lbl">Show</span>${ctrlChips('measure', Object.entries(MEASURES), r.measure)}</div>
     ${r.measure === 'conf' ? `<div class="ctrl"><span class="lbl">Question</span>${ctrlChips('cq', [['avg', 'Overall (all 3)'], ...confKeys().map(k => [k, k])], confKeys().includes(r.cq) ? r.cq : 'avg')}</div>` : ''}
     ${r.measure === 'adoption' ? `<div class="ctrl"><span class="lbl">Region</span>${ctrlChips('region', regionOpts, r.region)}${compareChip()}</div>
@@ -808,7 +808,7 @@ function brandDelta(v, pv, unit) {
   if (!d) return '<span class="bd"><i class="sq"></i>No change</span>';
   return `<span class="bd"><svg width="10" height="9" viewBox="0 0 10 9" aria-hidden="true"><path d="${d > 0 ? 'M5 0L10 9H0Z' : 'M0 0H10L5 9Z'}" fill="${d > 0 ? BRAND.green : BRAND.red}"/></svg>${d > 0 ? 'Up' : 'Down'} ${Math.abs(d)}${unit} on last month</span>`;
 }
-function brandReportHTML(m, logo, runner) {
+function brandReportHTML(m, logo, runner, fontCSS = '') {
   const pm = prevMonth(m), ch = { region: 'SSP', proc: 'Both', ...(m.chart || {}) };
   const kpis = [['SSP TKA adoption', adopt(m, 'SSP', 'TKA'), adopt(pm, 'SSP', 'TKA'), '%', TARGET.TKA], ['SSP THA adoption', adopt(m, 'SSP', 'THA'), adopt(pm, 'SSP', 'THA'), '%', TARGET.THA], ['Lab NPS', num(m.nps), num(pm?.nps), '', MTARGET.nps], ['Average lab rating', num(m.rating), num(pm?.rating), '', MTARGET.rating], ['Surgeons trained', num(m.trained), num(pm?.trained), ''], ['Faculty engaged', num(m.faculty), num(pm?.faculty), '']];
   const kpi = ([l, v, pv, u, t]) => { const met = t != null && v != null && v >= t, p = t != null && v != null ? Math.max(0, Math.min(100, v / t * 100)) : null;
@@ -834,14 +834,15 @@ function brandReportHTML(m, logo, runner) {
     return `<div class="cf" style="border-top:2px solid #000;border-bottom:0"><div class="cq"><b>Overall (all ${rows.length} questions)</b></div><div class="cb"><div class="tt"><i style="width:${w(o.pre)}%;background:${BRAND.gray}"></i></div><div class="tt"><i style="width:${w(o.post)}%;background:${BRAND.gold}"></i></div></div><div class="cv"><b>${o.pre == null ? '–' : +o.pre.toFixed(1)} → ${o.post == null ? '–' : +o.post.toFixed(1)}</b></div></div>`; })() : '');
   return `<!DOCTYPE html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SSP adoption report – ${esc(monthName(m.month))}</title>
-<link href="https://fonts.googleapis.com/css2?family=Arvo&family=Archivo+Black&family=Caladea:wght@400;700&display=swap" rel="stylesheet">
 <style>
+${fontCSS}
 @page{size:A4;margin:14mm}
 *{box-sizing:border-box}
-body{margin:0;background:#fff;color:#000;font:15px/1.5 Cambria,Caladea,Georgia,serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0;background:#fff;color:#000;font:15px/1.5 ${FF.body};-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .page{max-width:920px;margin:0 auto;padding:28px 30px 24px}
-.hd{font-family:Rockwell,"Rockwell Nova",Arvo,Georgia,serif;font-weight:400}
-.em{font-family:"Arial Black","Archivo Black",Arial,sans-serif;font-weight:400}
+.hd{font-family:${FF.light};font-weight:400}
+.em{font-family:${FF.head};font-weight:400}
+svg text{font-family:${FF.body}}
 .bar{background:#f2f2f2;color:#000;padding:10px 16px;font:14px Arial,sans-serif;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap}
 .bar button{font:inherit;border:0;background:#FFB500;color:#000;padding:8px 16px;cursor:pointer}
 .logo{display:block;height:30px;width:auto;margin:6px 0 45px}
@@ -851,9 +852,9 @@ body{margin:0;background:#fff;color:#000;font:15px/1.5 Cambria,Caladea,Georgia,s
 .field p{margin:8px 0 0;font-size:16px;color:#000;max-width:calc(100% - 230px)}
 .run{position:absolute;right:10px;bottom:-12px;height:205px;width:auto}
 .lede{color:#545857;margin:16px 0 0;font-size:15px}
-h2{font-family:Rockwell,"Rockwell Nova",Arvo,Georgia,serif;font-weight:400;font-size:23px;margin:0 0 4px;color:#000}
-h3{font-family:Rockwell,"Rockwell Nova",Arvo,Georgia,serif;font-weight:400;font-size:17px;margin:18px 0 8px;color:#545857}
-h4{font-family:Rockwell,"Rockwell Nova",Arvo,Georgia,serif;font-weight:400;font-size:14px;margin:0 0 2px}
+h2{font-family:${FF.head};font-weight:400;font-size:23px;margin:0 0 4px;color:#000}
+h3{font-family:${FF.light};font-weight:400;font-size:17px;margin:18px 0 8px;color:#545857}
+h4{font-family:${FF.light};font-weight:400;font-size:14px;margin:0 0 2px}
 section{padding:22px 0 6px;border-top:1px solid #B2B4AE;margin-top:22px}
 section h2{break-after:avoid;page-break-after:avoid}
 @media print{section.pb{break-before:page;page-break-before:always;border-top:0;margin-top:0;padding-top:0}}.sub{break-after:avoid;page-break-after:avoid}
@@ -861,7 +862,7 @@ svg,table,.calls,.cf,.kpi,.minis>div,.lg,.cw{break-inside:avoid;page-break-insid
 .sub{color:#545857;margin:0 0 12px}
 .kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:22px}
 .kpi{border:2px solid #FFB500;padding:12px 14px}
-.kv{font-family:Rockwell,"Rockwell Nova",Arvo,Georgia,serif;font-size:32px;line-height:1.1}
+.kv{font-family:${FF.head};font-size:32px;line-height:1.1}
 .kl{font-weight:700}
 .kt{color:#545857;font-size:13px;margin-top:4px}
 .track,.tt{height:8px;background:#DDDEDD;margin-top:6px;overflow:hidden}
@@ -879,7 +880,7 @@ tr.tot td{font-weight:700;border-bottom:1px solid #B2B4AE}
 .calls{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:16px}
 .call{background:#FFB500;color:#000;padding:12px 14px}
 .call small{display:block;font-size:13px}
-.call strong{display:block;font-family:"Arial Black","Archivo Black",Arial,sans-serif;font-weight:400;font-size:19px;line-height:1.25}
+.call strong{display:block;font-family:${FF.head};font-weight:400;font-size:19px;line-height:1.25}
 .lg{display:flex;gap:6px 18px;flex-wrap:wrap;font-size:13px;color:#545857;margin-top:4px}
 .lg i{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px}
 .minis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px}
@@ -891,7 +892,7 @@ tr.tot td{font-weight:700;border-bottom:1px solid #B2B4AE}
 footer{margin-top:16px;padding-top:10px;border-top:1px solid #B2B4AE;font-size:11.5px;color:#545857;break-inside:avoid;page-break-inside:avoid}
 footer p{margin:4px 0}
 @media print{.bar{display:none}.page{padding:0;max-width:none}.field{margin:0;padding:22px 24px}}
-@media(max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.minis{grid-template-columns:minmax(0,1fr)}.run{display:none}.field h1,.field p{max-width:none}.field h1{font-size:30px}}
+@media screen and (max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.minis{grid-template-columns:minmax(0,1fr)}.run{display:none}.field h1,.field p{max-width:none}.field h1{font-size:30px}}
 </style></head><body>
 <div class="bar"><span>To save as a PDF, print this page and choose “Save as PDF”.</span><button onclick="window.print()">Print or save as PDF</button></div>
 <div class="page">
@@ -925,11 +926,201 @@ ${keys.length ? `<div class="cw"><h3>Month by month: ${cq === 'avg' ? 'overall, 
 async function exportMonth(m) {
   const logoSrc = document.querySelector('.brand img')?.getAttribute('src') || '';
   const logo = logoSrc ? await toDataURL(logoSrc) : '', runner = await toDataURL('runner.png');
-  await saveFile(`SSP adoption report - ${monthName(m.month)}.html`, brandReportHTML(m, logo, runner));
+  await saveFile(`SSP adoption report - ${monthName(m.month)}.html`, brandReportHTML(m, logo, runner, await brandFontCSS()));
 }
 
 
 /* ---------- 2026 events ---------- */
+
+/* ---------- Stryker fonts for downloads (embedded so the file looks right anywhere) ---------- */
+const FONT_FILES = [['Futura for Stryker', 'fonts/futura-for-stryker-bold.otf', 'opentype'], ['Egyptienne for Stryker', 'fonts/egyptienne-for-stryker-light.otf', 'opentype'], ['Humanist 712 for Stryker', 'fonts/humanist-712-for-stryker.ttf', 'truetype']];
+let _fontCSS = null;
+async function brandFontCSS() {
+  if (_fontCSS != null) return _fontCSS;
+  const out = [];
+  for (const [fam, url, fmt] of FONT_FILES) {
+    try { const r = await fetch(url); if (!r.ok) continue; const b = new Uint8Array(await r.arrayBuffer()); let s = '';
+      for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+      out.push(`@font-face{font-family:"${fam}";src:url(data:font/${fmt === 'truetype' ? 'ttf' : 'otf'};base64,${btoa(s)}) format("${fmt}");font-weight:100 900;font-style:normal}`); } catch {}
+  }
+  return (_fontCSS = out.join('\n'));
+}
+/* Proprietary fonts first; the guidelines' general-use fonts (Arial Black, Rockwell, Cambria) as fallback */
+const FF = { head: '"Futura for Stryker","Arial Black","Archivo Black",Arial,sans-serif', light: '"Egyptienne for Stryker",Rockwell,"Rockwell Nova",Arvo,Georgia,serif', body: '"Humanist 712 for Stryker",Cambria,Caladea,Georgia,serif' };
+
+/* shared look for the year reports (same rules as the monthly report) */
+function brandCSS(fontCSS) {
+  return `${fontCSS}
+@page{size:A4;margin:14mm}
+*{box-sizing:border-box}
+:root{--line:#DDDEDD;--ink:#000;--mute:#545857;--panel:#fff}
+body{margin:0;background:#fff;color:#000;font:15px/1.5 ${FF.body};-webkit-print-color-adjust:exact;print-color-adjust:exact}
+svg text{font-family:${FF.body}}
+.page{max-width:920px;margin:0 auto;padding:28px 30px 24px}
+.hd{font-family:${FF.light};font-weight:400}.em{font-family:${FF.head};font-weight:400}
+.bar{background:#f2f2f2;color:#000;padding:10px 16px;font:14px Arial,sans-serif;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap}
+.bar button{font:inherit;border:0;background:#FFB500;color:#000;padding:8px 16px;cursor:pointer}
+.logo{display:block;height:30px;width:auto;margin:6px 0 45px}
+.top{position:relative}
+.field{background:linear-gradient(90deg,#FFB500,80%,#AF6D04);padding:26px 30px 24px;margin:0 -30px;position:relative;min-height:150px}
+.field h1{margin:0;font-size:38px;line-height:1.15;color:#000;max-width:calc(100% - 230px);font-weight:400}
+.field p{margin:8px 0 0;font-size:16px;color:#000;max-width:calc(100% - 230px)}
+.run{position:absolute;right:10px;bottom:-12px;height:205px;width:auto}
+.lede{color:#545857;margin:16px 0 0;font-size:15px}
+h2{font-family:${FF.head};font-weight:400;font-size:22px;margin:0 0 4px;color:#000}
+h3{font-family:${FF.light};font-weight:400;font-size:18px;margin:18px 0 8px;color:#000}
+h4{font-family:${FF.light};font-weight:400;font-size:15px;margin:0 0 2px}
+section{padding:22px 0 6px;border-top:1px solid #B2B4AE;margin-top:22px}
+section h2,.sub{break-after:avoid;page-break-after:avoid}
+@media print{section.pb{break-before:page;page-break-before:always;border-top:0;margin-top:0;padding-top:0}}
+svg,table tr,.cf,.kpi,.minis>div,.lg,.cw{break-inside:avoid;page-break-inside:avoid}
+.sub{color:#545857;margin:0 0 12px}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:22px}
+.kpi{border:2px solid #FFB500;padding:12px 14px}
+.kv{font-family:${FF.head};font-size:30px;line-height:1.1}
+.kl{font-weight:700}
+.kt{color:#545857;font-size:13px;margin-top:4px}
+.track,.tt{height:8px;background:#DDDEDD;margin-top:6px;overflow:hidden}
+.track i,.tt i{display:block;height:100%}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:700;color:#545857;font-size:12.5px;padding:6px 7px;border-bottom:2px solid #000}
+td{padding:7px;border-bottom:1px solid #DDDEDD;vertical-align:middle}
+td.n,th.n{text-align:right;white-space:nowrap}
+tr.tot td{font-weight:700;border-bottom:1px solid #B2B4AE}
+td small{display:block;color:#545857;font-size:12px}
+.tb{display:flex;align-items:center;gap:8px}.tb .tt{flex:1;margin:0;min-width:60px;position:relative;overflow:visible}.tb b{min-width:42px;text-align:right}
+.tg{position:absolute;top:-5px;bottom:-5px;width:0;border-left:2px dotted #000}
+.ok{color:#3A913F;font-weight:700}.lo{color:#545857}
+.lg{display:flex;gap:6px 18px;flex-wrap:wrap;font-size:13px;color:#545857;margin-top:4px}
+.lg i{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px}
+.dot{display:inline-block;width:22px;height:0;border-top:2.5px dotted #545857;margin-right:6px;vertical-align:3px}
+.minis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px}
+.cf{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 110px;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid #DDDEDD}
+.cf small{display:block;color:#545857;font-size:12px;line-height:1.35}
+.cb .tt{margin:3px 0}.cv{text-align:right;font-weight:700;white-space:nowrap}
+.none{color:#545857}
+.hlm{margin:0 0 10px}.hlm b{font-family:${FF.head};font-weight:400}.notes{white-space:pre-line;margin:2px 0 0}
+footer{margin-top:16px;padding-top:10px;border-top:1px solid #B2B4AE;font-size:11.5px;color:#545857;break-inside:avoid;page-break-inside:avoid}
+footer p{margin:4px 0}
+@media print{.bar{display:none}.page{padding:0;max-width:none}.field{margin:0;padding:22px 24px}}
+@media screen and (max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.minis{grid-template-columns:minmax(0,1fr)}.run{display:none}.field h1,.field p{max-width:none}.field h1{font-size:30px}table{font-size:12.5px}}`;
+}
+function brandDoc({ title, h1a, h1b, sub, lede, body, logo, runner, fontCSS, source }) {
+  return `<!DOCTYPE html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)}</title><style>${brandCSS(fontCSS)}</style></head><body>
+<div class="bar"><span>To save as a PDF, print this page and choose “Save as PDF”.</span><button onclick="window.print()">Print or save as PDF</button></div>
+<div class="page">${logo ? `<img class="logo" src="${logo}" alt="Stryker">` : ''}
+<div class="top"><div class="field"><h1><span class="em">${esc(h1a)}</span><br><span class="hd">${esc(h1b)}</span></h1><p>${esc(sub)}</p></div>${runner ? `<img class="run" src="${runner}" alt="">` : ''}</div>
+<p class="lede">${lede}</p>
+${body}
+<footer><p>Source: ${esc(source)}. Stryker’s confidential information – for internal use only.</p>
+<p>Stryker Corporation or its divisions or other corporate affiliated entities own, use or have applied for the following trademarks or service marks: Mako, Stryker. All other trademarks are trademarks of their respective owners or holders.</p></footer>
+</div></body></html>`;
+}
+const bKpi = (label, v, unit = '', target = null, note = '') => { const met = target != null && v != null && v >= target, p = target != null && v != null ? Math.max(0, Math.min(100, v / target * 100)) : null;
+  return `<div class="kpi"><div class="kv">${v == null ? '–' : (typeof v === 'string' ? esc(v) : (+v).toLocaleString('en-AU') + unit)}</div><div class="kl">${esc(label)}</div>
+    ${target != null ? `<div class="kt">Target ${target}${unit}${v != null ? (met ? ' · target met' : ` · ${Math.round(p)}% of target`) : ''}</div><div class="track"><i style="width:${p ?? 0}%;background:${met ? BRAND.green : BRAND.gold}"></i></div>` : ''}
+    ${note ? `<div class="kt">${esc(note)}</div>` : ''}</div>`; };
+const bLegend = items => `<div class="lg">${items.map(([c, t]) => c === 'dot' ? `<span><b class="dot"></b>${esc(t)}</span>` : `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('')}</div>`;
+const r1 = v => v == null ? '–' : +(+v).toFixed(1);
+const bTarget = (v, t, unit = '') => v == null ? '<td class="n">–</td>' : `<td class="n ${t == null ? '' : v >= t ? 'ok' : 'lo'}">${r1(v)}${unit}</td>`;
+function bConfRow(label, small, pre, post, sc) {
+  const w = v => v == null ? 0 : Math.max(0, Math.min(100, v / sc * 100)), d = pre != null && post != null ? +(post - pre).toFixed(1) : null;
+  return `<div class="cf"><div class="cq"><b>${esc(label)}</b>${small ? `<small>${esc(small)}</small>` : ''}</div><div class="cb"><div class="tt"><i style="width:${w(pre)}%;background:${BRAND.gray}"></i></div><div class="tt"><i style="width:${w(post)}%;background:${BRAND.gold}"></i></div></div><div class="cv">${r1(pre)} → ${r1(post)}${d != null ? ` (${d >= 0 ? '+' : ''}${d})` : ''}</div></div>`;
+}
+
+/* ---------- 2026 events: branded report ---------- */
+function brandEventsHTML(logo, runner, fontCSS) {
+  const f = S.ev, l = evList(), a = fld => evAgg(l, fld), keep = { ...S.ev };
+  const filt = [f.q !== 'all' ? f.q : '', f.reg.join(', '), f.type.join(', '), f.app.join(', ')].filter(Boolean);
+  const by = l.length > 16 ? 'month' : 'event';
+  const chart = (m, h = 250) => { S.ev = { ...keep, m, by, cq: 'all' }; const s = evChartSVG(860, h); S.ev = keep; return s || '<p class="none">No figures yet.</p>'; };
+  const cqRows = EV_CQ.map(([k, n]) => ({ n, pre: evAgg(l, k + 'Pre'), post: evAgg(l, k + 'Post') }));
+  const cAll = { pre: a('confPre'), post: a('confPost') }, cSc = Math.max(5, Math.ceil(Math.max(0, ...[...cqRows.flatMap(r => [r.pre, r.post]), cAll.pre, cAll.post].filter(x => x != null))));
+  const grp = key => { const m = new Map(); l.forEach(e => { const k = e[key] || 'Not set'; if (!m.has(k)) m.set(k, []); m.get(k).push(e); }); return [...m.entries()]; };
+  const grpTable = (key, title, order) => { const g = grp(key).sort((x, y) => (order.indexOf(x[0]) + 1 || 99) - (order.indexOf(y[0]) + 1 || 99));
+    return `<h3>${title}</h3><table><thead><tr><th>${key === 'region' ? 'Region' : 'Type'}</th><th class="n">Events</th><th class="n">Trained</th><th class="n">NPS</th><th class="n">Rating</th><th class="n">Confidence</th><th class="n">TKA</th><th class="n">THA</th></tr></thead><tbody>
+    ${g.map(([k, es]) => { const g1 = fld => evAgg(es, fld); return `<tr><td>${esc(k)}</td><td class="n">${es.length}</td><td class="n">${g1('trained') ?? '–'}</td>${bTarget(g1('nps'), 85)}${bTarget(g1('rating'), 9.5)}<td class="n">${r1(g1('confPre'))} → ${r1(g1('confPost'))}</td>${bTarget(g1('tka'), 50, '%')}${bTarget(g1('tha'), 25, '%')}</tr>`; }).join('')}
+    <tr class="tot"><td>All events</td><td class="n">${l.length}</td><td class="n">${a('trained') ?? '–'}</td>${bTarget(a('nps'), 85)}${bTarget(a('rating'), 9.5)}<td class="n">${r1(cAll.pre)} → ${r1(cAll.post)}</td>${bTarget(a('tka'), 50, '%')}${bTarget(a('tha'), 25, '%')}</tr></tbody></table>`; };
+  const list = `<table><thead><tr><th>Date</th><th>Event</th><th class="n">Trained</th><th class="n">NPS</th><th class="n">Rating</th><th class="n">Confidence</th><th class="n">TKA</th><th class="n">THA</th></tr></thead><tbody>
+    ${l.map(e => `<tr><td style="white-space:nowrap">${esc(fmt(e.date))}</td><td>${esc(e.title)}<small>${esc([e.type, e.region, e.app, e.venue].filter(Boolean).join(' · '))}</small></td><td class="n">${num(e.trained) ?? '–'}</td>${bTarget(num(e.nps), 85)}${bTarget(num(e.rating), 9.5)}<td class="n">${r1(evConf(e, 'Pre'))} → ${r1(evConf(e, 'Post'))}</td>${bTarget(num(e.tka), 50, '%')}${bTarget(num(e.tha), 25, '%')}</tr>`).join('')}</tbody></table>`;
+  const per = by === 'event' ? 'each event' : 'each month';
+  const body = `<div class="kpis">${bKpi('Events', l.length)}${bKpi('Surgeons trained', a('trained'))}${bKpi('Average lab NPS', a('nps') == null ? null : +a('nps').toFixed(0), '', 85)}
+    ${bKpi('Average lab rating', a('rating') == null ? null : +a('rating').toFixed(1), '', 9.5)}${bKpi('Average TKA adoption', a('tka') == null ? null : +a('tka').toFixed(0), '%', 50)}${bKpi('Average THA adoption', a('tha') == null ? null : +a('tha').toFixed(0), '%', 25)}</div>
+  <section><h2>Confidence before and after</h2><p class="sub">Average scores across ${l.length} event${l.length === 1 ? '' : 's'}. The overall score is the average of all 3 questions.</p>
+    ${bLegend([[BRAND.gray, 'Before'], [BRAND.gold, 'After']])}
+    <div class="cw">${cqRows.map(r => bConfRow(r.n, CONF_FULL[r.n], r.pre, r.post, cSc)).join('')}
+    <div style="border-top:2px solid #000">${bConfRow('Overall (all 3 questions)', '', cAll.pre, cAll.post, cSc)}</div></div>
+    <div class="cw"><h3>Overall confidence for ${per}</h3>${chart('conf', 230)}${bLegend([[BRAND.gray, 'Before'], [BRAND.gold, 'After']])}</div></section>
+  <section><h2>Lab experience</h2><p class="sub">Lab NPS (target 85) and average lab rating (target 9.5 out of 10) for ${per}. The dotted line is the target; the dashed line is the average.</p>
+    <div class="cw"><h3>Lab NPS</h3>${chart('nps')}</div><div class="cw"><h3>Average lab rating</h3>${chart('rating')}</div>
+    ${bLegend([[BRAND.gold, 'Lab NPS'], [BRAND.purple, 'Average lab rating'], ['dot', 'Target']])}</section>
+  <section><h2>Adoption after training</h2><p class="sub">New Mako users within 12 months of training, for ${per}. Targets: TKA 50%, THA 25%.</p>
+    <div class="cw"><h3>TKA adoption</h3>${chart('tka')}</div><div class="cw"><h3>THA adoption</h3>${chart('tha')}</div>
+    <div class="cw"><h3>Surgeons trained</h3>${chart('trained', 220)}</div></section>
+  <section><h2>Results by region and type</h2><p class="sub">Green figures meet the target.</p>${grpTable('region', 'By region', EV_REG)}${grpTable('type', 'By type', EV_TYPES)}</section>
+  <section><h2>All events</h2><p class="sub">${l.length} event${l.length === 1 ? '' : 's'}, in date order.</p>${list}</section>`;
+  return brandDoc({ title: `SSP events report – ${f.yr}`, h1a: `${f.yr} events overview`, h1b: 'Year in review', sub: 'Mako Surgeon Education: labs, training and adoption',
+    lede: `${l.length} event${l.length === 1 ? '' : 's'} in ${esc(f.yr)}${filt.length ? `, filtered to ${esc(filt.join('; '))}` : ''}. Targets: lab NPS 85, average lab rating 9.5 out of 10, TKA adoption 50% and THA adoption 25%.`,
+    body, logo, runner, fontCSS, source: `${f.yr} events overview, Mako Surgeon Education` });
+}
+async function exportEvents() {
+  if (!evList().length) { toast('No events to report on yet'); return; }
+  const logoSrc = document.querySelector('.brand img')?.getAttribute('src') || '';
+  const logo = logoSrc ? await toDataURL(logoSrc) : '', runner = await toDataURL('runner.png');
+  await saveFile(`SSP events report - ${S.ev.yr}.html`, brandEventsHTML(logo, runner, await brandFontCSS()));
+}
+
+/* ---------- full-year report from the monthly reports ---------- */
+const yearsOfMonths = () => [...new Set(months().map(m => m.month.slice(0, 4)))].sort();
+function brandYearHTML(yr, logo, runner, fontCSS) {
+  const ms = months().filter(m => m.month.startsWith(yr)), last = ms[ms.length - 1], first = ms[0];
+  const avgM = f => meanOf(ms.map(m => num(m[f]))), sumM = f => { const v = ms.map(m => num(m[f])).filter(x => x != null); return v.length ? v.reduce((x, y) => x + y, 0) : null; };
+  const monthConf = (m, side) => meanOf(confRows(m).map(c => num(c[side])));
+  const cPre = meanOf(ms.map(m => monthConf(m, 'pre'))), cPost = meanOf(ms.map(m => monthConf(m, 'post')));
+  const sc = Math.max(5, ...ms.map(m => num(m.confScale) || 5));
+  const keys = [...new Set(ms.flatMap(m => confRows(m).map(c => confKey(c.q))))];
+  const qAvg = (k, side) => meanOf(ms.map(m => meanOf(confRows(m).filter(c => confKey(c.q) === k).map(c => num(c[side])))));
+  const C = (measure, region, proc, h = 250, w = 860) => chartSVG({ measure, region, proc, upto: last.month, from: first.month }, w, h, PRINT_PAL) || '<p class="none">No figures yet.</p>';
+  const cell = (r, p) => { const v = adopt(last, r, p), v0 = adopt(first, r, p), d = v != null && v0 != null && first !== last ? +(v - v0).toFixed(1) : null;
+    return `<td><div class="tb"><div class="tt"><i style="width:${v == null ? 0 : Math.min(100, v)}%;background:${PCOL[p]}"></i><span class="tg" style="left:${TARGET[p]}%"></span></div><b>${pct(v)}</b></div></td><td class="n" style="color:#545857;font-size:13px">${d == null ? '' : d === 0 ? 'No change' : `${d > 0 ? '+' : '−'}${Math.abs(d)} pts`}</td>`; };
+  const hl = ms.filter(m => m.highlights);
+  const range = first === last ? monthName(first.month) : `${monthName(first.month)} to ${monthName(last.month)}`;
+  const body = `<div class="kpis">${bKpi('SSP TKA adoption', adopt(last, 'SSP', 'TKA'), '%', TARGET.TKA, `As at ${monthName(last.month)}`)}${bKpi('SSP THA adoption', adopt(last, 'SSP', 'THA'), '%', TARGET.THA, `As at ${monthName(last.month)}`)}
+    ${bKpi('Surgeons trained', sumM('trained'), '', null, 'Total for the year')}${bKpi('Average lab NPS', avgM('nps') == null ? null : +avgM('nps').toFixed(0), '', MTARGET.nps)}
+    ${bKpi('Average lab rating', avgM('rating') == null ? null : +avgM('rating').toFixed(1), '', MTARGET.rating)}${bKpi('Confidence before → after', cPre == null && cPost == null ? null : `${r1(cPre)} → ${r1(cPost)}`, '', null, `All 3 questions, out of ${sc}`)}</div>
+  <section><h2>Adoption by region</h2><p class="sub">As at ${esc(monthName(last.month))}: trained surgeons who became new users within 12 months.${first !== last ? ` Change shown since ${esc(monthName(first.month))}.` : ''} The dotted mark on each bar is the target.</p>
+    <table><thead><tr><th>Region</th><th>TKA · target ${TARGET.TKA}%</th><th class="n">Change</th><th>THA · target ${TARGET.THA}%</th><th class="n">Change</th></tr></thead><tbody>
+    ${REGIONS.map(r => `<tr class="${TOTALS.includes(r) ? 'tot' : ''}"><td>${esc(r)}</td>${cell(r, 'TKA')}${cell(r, 'THA')}</tr>`).join('')}</tbody></table></section>
+  <section><h2>Adoption month by month</h2><p class="sub">SSP, TKA and THA. Dotted lines mark the targets.</p>${C('adoption', 'SSP', 'Both')}
+    ${bLegend([[PCOL.TKA, 'TKA adoption'], [PCOL.THA, 'THA adoption'], ['dot', `Target: TKA ${TARGET.TKA}%, THA ${TARGET.THA}%`], [BRAND.tint, 'Grey bar: level needed to reach target']])}
+    <h3>By region</h3><div class="minis">${REGIONS.map(r => `<div><h4>${esc(r)}</h4>${C('adoption', r, 'Both', 170, 280)}</div>`).join('')}</div></section>
+  <section><h2>Lab experience</h2><p class="sub">Lab NPS (target ${MTARGET.nps}) and average lab rating (target ${MTARGET.rating} out of 10), month by month.</p>
+    <div class="cw"><h3>Lab NPS</h3>${C('nps', 'SSP', 'Both', 230)}</div><div class="cw"><h3>Average lab rating</h3>${C('rating', 'SSP', 'Both', 230)}</div>
+    ${bLegend([[BRAND.gold, 'Lab NPS'], [BRAND.purple, 'Average lab rating'], ['dot', 'Target']])}</section>
+  <section><h2>Confidence before and after the lab</h2><p class="sub">Yearly average scores out of ${sc}. The overall score is the average of all 3 questions.</p>
+    ${keys.length ? `${bLegend([[BRAND.gray, 'Pre-course'], [BRAND.gold, 'Post-course']])}<div class="cw">${keys.map(k => bConfRow(k, CONF_FULL[k] || '', qAvg(k, 'pre'), qAvg(k, 'post'), sc)).join('')}
+    <div style="border-top:2px solid #000">${bConfRow(`Overall (all ${keys.length} questions)`, '', cPre, cPost, sc)}</div></div>
+    <div class="cw"><h3>Overall confidence month by month</h3>${C('conf', 'avg', 'Both', 220)}</div>` : '<p class="none">No confidence scores this year.</p>'}</section>
+  <section><h2>Training activity</h2><p class="sub">${sumM('trained') ?? 0} surgeons trained and ${sumM('faculty') ?? 0} faculty engagements across the year.</p>
+    <div class="cw"><h3>Surgeons trained</h3>${C('trained', 'SSP', 'Both', 210)}</div><div class="cw"><h3>Faculty engaged</h3>${C('faculty', 'SSP', 'Both', 210)}</div></section>
+  <section><h2>Month by month summary</h2><p class="sub">Green figures meet the target.</p>
+    <table><thead><tr><th>Month</th><th class="n">SSP TKA</th><th class="n">SSP THA</th><th class="n">NPS</th><th class="n">Rating</th><th class="n">Trained</th><th class="n">Faculty</th><th class="n">Confidence</th></tr></thead><tbody>
+    ${ms.map(m => `<tr><td>${esc(monthName(m.month))}</td>${bTarget(adopt(m, 'SSP', 'TKA'), TARGET.TKA, '%')}${bTarget(adopt(m, 'SSP', 'THA'), TARGET.THA, '%')}${bTarget(num(m.nps), MTARGET.nps)}${bTarget(num(m.rating), MTARGET.rating)}<td class="n">${num(m.trained) ?? '–'}</td><td class="n">${num(m.faculty) ?? '–'}</td><td class="n">${r1(monthConf(m, 'pre'))} → ${r1(monthConf(m, 'post'))}</td></tr>`).join('')}
+    <tr class="tot"><td>${esc(yr)}</td>${bTarget(adopt(last, 'SSP', 'TKA'), TARGET.TKA, '%')}${bTarget(adopt(last, 'SSP', 'THA'), TARGET.THA, '%')}${bTarget(avgM('nps'), MTARGET.nps)}${bTarget(avgM('rating'), MTARGET.rating)}<td class="n">${sumM('trained') ?? '–'}</td><td class="n">${sumM('faculty') ?? '–'}</td><td class="n">${r1(cPre)} → ${r1(cPost)}</td></tr></tbody></table>
+    <p class="sub" style="margin-top:8px">Year row: adoption as at ${esc(monthName(last.month))}; NPS, rating and confidence are yearly averages; trained and faculty are totals.</p></section>
+  ${hl.length ? `<section><h2>Highlights through the year</h2>${hl.map(m => `<div class="hlm"><b>${esc(monthName(m.month))}</b><p class="notes">${esc(m.highlights)}</p></div>`).join('')}</section>` : ''}`;
+  return brandDoc({ title: `SSP adoption report – ${yr} full year`, h1a: 'SSP adoption report', h1b: `${yr} full year`, sub: 'Mako Surgeon Education: new users within 12 months of training',
+    lede: `${ms.length} monthly report${ms.length === 1 ? '' : 's'}, ${esc(range)}. Targets: TKA ${TARGET.TKA}%, THA ${TARGET.THA}%, lab NPS ${MTARGET.nps} and average lab rating ${MTARGET.rating} out of 10.`,
+    body, logo, runner, fontCSS, source: `SSP monthly adoption reports, ${yr}, Mako Surgeon Education` });
+}
+async function exportYear(yr) {
+  if (!months().some(m => m.month.startsWith(yr))) { toast('No monthly reports for ' + yr + ' yet'); return; }
+  const logoSrc = document.querySelector('.brand img')?.getAttribute('src') || '';
+  const logo = logoSrc ? await toDataURL(logoSrc) : '', runner = await toDataURL('runner.png');
+  await saveFile(`SSP adoption report - ${yr} full year.html`, brandYearHTML(yr, logo, runner, await brandFontCSS()));
+}
+
 const EV_TYPES = ['Bioskills lab', 'Fellowship', 'Registrar training', 'THA 5.0 upgrade', 'Alt. PKA', 'Webinar or meeting', 'Other'];
 const EV_REG = ['NSW/ACT', 'VIC/TAS/SA', 'QLD', 'WA', 'NZ', 'National'];
 const EV_APPS = ['TKA', 'THA', 'PKA', 'TKA + THA', 'TKA + PKA + THA', 'Other'];
@@ -1048,7 +1239,7 @@ function vEvents() {
     <p class="meta" style="margin:10px 0 0">Green = at or above target, amber = below. Click an event to edit it.</p>` : '';
   if (!any) return `<div class="panel"><div class="ph"><h2>${esc(f.yr)} events overview</h2><button class="plus" data-new="event" aria-label="Add event" title="Add event">+</button></div>
     <p class="empty">Add each ${esc(f.yr)} event with the + button: the date, type, region, and its NPS, average rating, confidence before and after, and adoption rates. They all appear here in one graph you can filter.</p></div>`;
-  return `<div class="panel"><div class="ph"><h2>${esc(f.yr)} events overview</h2><button class="plus" data-new="event" aria-label="Add event" title="Add event">+</button></div>${kv}${confPanel}${filters}${chart}</div>
+  return `<div class="panel"><div class="ph"><h2>${esc(f.yr)} events overview</h2><span style="display:flex;gap:8px;align-items:center"><button class="btn sm" id="dlEvents">Download branded report</button><button class="plus" data-new="event" aria-label="Add event" title="Add event">+</button></span></div>${kv}${confPanel}${filters}${chart}</div>
     <div class="panel"><div class="ph"><h2>Events${l.length !== all('event').filter(e => (e.date || '').startsWith(f.yr)).length ? ' (filtered)' : ''}</h2><span class="meta">${l.length} shown</span></div>${table || '<p class="empty">No events match these filters.</p>'}</div>`;
 }
 
@@ -1110,6 +1301,7 @@ document.addEventListener('click', async e => {
   if (ds.mtab) { S.mtab = ds.mtab; render(); return; }
   if (ds.ek) { const k = ds.ek, v = ds.evv; if (['reg', 'type', 'app'].includes(k)) { if (v === 'All') S.ev[k] = []; else { const c = S.ev[k]; S.ev[k] = c.includes(v) ? c.filter(x => x !== v) : [...c, v]; } } else S.ev[k] = v; render(); return; }
   if (ds.nc) { S.nc = ds.nc; render(); return; }
+  if (ds.dlyear) { exportYear(ds.dlyear); return; }
   if (ds.pin) { const n = byId(ds.pin); if (n) { save({ ...n, pinned: n.pinned === 'Yes' ? 'No' : 'Yes' }); } return; }
   if (ds.newlab !== undefined) { openLabEditor(); return; }
   if (ds.labcheck) { closeModal(); S.labView = ds.labcheck; S.month = null; if (S.view !== 'monthly') go('monthly'); else render(); window.scrollTo(0, 0); return; }
@@ -1154,6 +1346,7 @@ document.addEventListener('click', async e => {
     case 'addSpec': updLab(l => l.specimens.push({ id: '', joint: 'Knee', side: 'L', size: '', notes: '' })); setTimeout(() => { const ins = document.querySelectorAll('[data-sf=id]'); ins[ins.length - 1]?.focus(); }, 60); break;
     case 'copyMonth': { const m = byId(S.month); if (!m) break; try { await navigator.clipboard.writeText(monthText(m)); toast('Summary copied'); } catch { openModal(`<h2>Summary</h2><pre class="report" id="rvText">${esc(monthText(m))}</pre><div class="mfoot"><button class="btn" id="cancelBtn">Close</button></div>`); const r = document.createRange(); r.selectNodeContents($('#rvText')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Copy was blocked. The text is selected: press Ctrl+C.'); } break; }
     case 'dlMonth': { const m = byId(S.month); if (m) await exportMonth(m); break; }
+    case 'dlEvents': await exportEvents(); break;
     case 'delBtn': { const it = byId(S.draft.id); closeModal(); if (it) remove(it); break; }
     case 'addLink': {
       let url = $('#lnUrl').value.trim(); if (!url) { $('#lnUrl').focus(); break; }
